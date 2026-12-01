@@ -1,7 +1,7 @@
 use crate::models::{AppTemplate, LogPatterns, TemplateSettingField};
 
 pub fn builtin_templates() -> Vec<AppTemplate> {
-    vec![
+    let mut list = vec![
         // 0. Horizon MC (Minecraft 26.3 rewritten in Rust)
         AppTemplate {
             id: "horizon-mc".into(),
@@ -1633,7 +1633,9 @@ pub fn builtin_templates() -> Vec<AppTemplate> {
             },
             settings_schema: vec![],
         },
-    ]
+    ];
+    list.extend(crate::templates_catalog::extra_amp_templates());
+    list
 }
 
 pub fn find_template(id: &str) -> Option<AppTemplate> {

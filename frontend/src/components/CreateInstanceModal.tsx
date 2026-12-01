@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import { AppTemplate, Instance } from '../types';
 import { getGameArt } from '../utils/gameArtwork';
 import { mbToUnitNumber, unitNumberToMb, useRamUnit } from '../utils/ramUnit';
-import { Boxes, Cpu, Gamepad2, Globe, Sliders, Sparkles, X, Zap } from 'lucide-react';
+import { Boxes, Cpu, Gamepad2, Globe, Search, Sliders, Sparkles, X, Zap } from 'lucide-react';
 
 interface CreateInstanceModalProps {
   templates: AppTemplate[];
@@ -17,6 +17,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   onCreated,
 }) => {
   const [catFilter, setCatFilter] = useState<string>('all');
+  const [tplSearch, setTplSearch] = useState<string>('');
   const [selectedTpl, setSelectedTpl] = useState<AppTemplate | null>(templates[0] || null);
   const [name, setName] = useState(templates[0]?.name || '');
   const [port, setPort] = useState<number>(templates[0]?.default_port || 25565);
@@ -32,7 +33,18 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
 
-  const filtered = templates.filter((t) => catFilter === 'all' || t.category === catFilter);
+  const filtered = useMemo(() => {
+    const q = tplSearch.trim().toLowerCase();
+    return templates.filter((t) => {
+      const matchCat = catFilter === 'all' || t.category === catFilter;
+      const matchSearch =
+        !q ||
+        t.name.toLowerCase().includes(q) ||
+        t.id.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q);
+      return matchCat && matchSearch;
+    });
+  }, [templates, catFilter, tplSearch]);
 
   const pickTemplate = (tpl: AppTemplate) => {
     setSelectedTpl(tpl);
@@ -151,8 +163,8 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
 
         <form id="form-create-instance" onSubmit={handleCreate} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
           <div className="modal-body" style={{ padding: '20px 24px', gap: 18 }}>
-            {/* Category Filter Bar */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            {/* Category Filter Bar + Search */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {[
                   { id: 'all', label: 'Tutti i Motori' },
@@ -160,7 +172,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                   { id: 'minecraft', label: 'Minecraft Java & Bedrock' },
                   { id: 'steamcmd', label: 'SteamCMD Dedicated' },
                   { id: 'webservice', label: 'GitHub Web Service' },
-                  { id: 'generic', label: 'Node.js / Python / Custom' },
+                  { id: 'generic', label: 'App Runner / DB / Custom' },
                 ].map((c) => (
                   <button
                     id={`btn-modal-cat-${c.id}`}
@@ -173,16 +185,37 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                   </button>
                 ))}
               </div>
-              <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--accent-hover)' }}>
-                {filtered.length} template disponibili
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 220px', justifyContent: 'flex-end' }}>
+                <div style={{ position: 'relative', flex: '1 1 180px', maxWidth: 280 }}>
+                  <Search
+                    size={14}
+                    style={{
+                      position: 'absolute',
+                      left: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-muted)',
+                    }}
+                  />
+                  <input
+                    id="input-modal-template-search"
+                    style={{ width: '100%', paddingLeft: 32 }}
+                    placeholder="Cerca gioco, proxy, DB..."
+                    value={tplSearch}
+                    onChange={(e) => setTplSearch(e.target.value)}
+                  />
+                </div>
+                <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--accent-hover)', whiteSpace: 'nowrap' }}>
+                  {filtered.length} template
+                </span>
+              </div>
             </div>
 
             {/* Game Template Cards with Transparent Background Artwork */}
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
                 gap: 12,
                 maxHeight: 270,
                 overflowY: 'auto',

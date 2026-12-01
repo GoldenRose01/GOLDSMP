@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { api, formatDuration } from '../api/client';
 import { HostSystemInfo, Instance, SentinelStatus } from '../types';
 import { getGameArt } from '../utils/gameArtwork';
@@ -8,6 +8,8 @@ import {
   Cpu,
   Gamepad2,
   Globe,
+  LayoutGrid,
+  List,
   Play,
   Plus,
   Search,
@@ -44,22 +46,41 @@ export const InstancesPage: React.FC<InstancesPageProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
+  const [viewMode, setViewMode] = useState<'grid' | 'compact'>(() =>
+    (localStorage.getItem('goldsmp_instances_view') as 'grid' | 'compact') || 'grid'
+  );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [quickRepoUrl, setQuickRepoUrl] = useState('');
   const [quickBranch, setQuickBranch] = useState('main');
   const [deployingRepo, setDeployingRepo] = useState(false);
   const [ramUnit, , toggleRamUnit] = useRamUnit();
 
-  const runningCount = instances.filter((i) => i.status === 'running').length;
-  const totalPlayers = instances.reduce((acc, i) => acc + i.active_players.length, 0);
+  const toggleViewMode = (mode: 'grid' | 'compact') => {
+    setViewMode(mode);
+    localStorage.setItem('goldsmp_instances_view', mode);
+  };
 
-  const filtered = instances.filter((i) => {
-    const matchCat = catFilter === 'all' || i.category === catFilter;
-    const matchSearch =
-      i.name.toLowerCase().includes(search.toLowerCase()) ||
-      i.template_id.toLowerCase().includes(search.toLowerCase());
-    return matchCat && matchSearch;
-  });
+  const runningCount = useMemo(
+    () => instances.filter((i) => i.status === 'running').length,
+    [instances]
+  );
+  const totalPlayers = useMemo(
+    () => instances.reduce((acc, i) => acc + i.active_players.length, 0),
+    [instances]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase();
+    return instances.filter((i) => {
+      const matchCat = catFilter === 'all' || i.category === catFilter;
+      const matchSearch =
+        !q ||
+        i.name.toLowerCase().includes(q) ||
+        i.template_id.toLowerCase().includes(q) ||
+        String(i.port).includes(q);
+      return matchCat && matchSearch;
+    });
+  }, [instances, catFilter, search]);
 
   const handleQuickGithubDeploy = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -232,18 +253,18 @@ export const InstancesPage: React.FC<InstancesPageProps> = ({
         </div>
       </div>
 
-      {/* Filter Bar */}
+      {/* Filter Bar + View Mode Toggle */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
+          gap: 10,
           marginBottom: 18,
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ position: 'relative', minWidth: 260, flex: '0 1 340px' }}>
+        <div style={{ position: 'relative', minWidth: 0, flex: '1 1 220px', maxWidth: 360 }}>
           <Search
             size={15}
             style={{
@@ -257,34 +278,160 @@ export const InstancesPage: React.FC<InstancesPageProps> = ({
           <input
             id="input-filter-instances"
             style={{ width: '100%', paddingLeft: 34 }}
-            placeholder="Cerca istanza o template..."
+            placeholder="Cerca nome, template o porta..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
 
-        <div className="pill-group">
-          {[
-            { id: 'all', label: 'Tutte' },
-            { id: 'horizon', label: 'Horizon MC (Rust)' },
-            { id: 'minecraft', label: 'Minecraft' },
-            { id: 'steamcmd', label: 'SteamCMD' },
-            { id: 'webservice', label: 'GitHub Web' },
-            { id: 'generic', label: 'Generiche' },
-          ].map((c) => (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', maxWidth: '100%' }}>
+          <div className="pill-group">
+            {[
+              { id: 'all', label: 'Tutte' },
+              { id: 'horizon', label: 'Horizon MC (Rust)' },
+              { id: 'minecraft', label: 'Minecraft' },
+              { id: 'steamcmd', label: 'SteamCMD' },
+              { id: 'webservice', label: 'GitHub Web' },
+              { id: 'generic', label: 'Generiche' },
+            ].map((c) => (
+              <button
+                id={`btn-filter-cat-${c.id}`}
+                key={c.id}
+                className={`pill-btn ${catFilter === c.id ? 'active' : ''}`}
+                onClick={() => setCatFilter(c.id)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="pill-group" title="Cambia visualizzazione: Griglia o Lista Compatta">
             <button
-              id={`btn-filter-cat-${c.id}`}
-              key={c.id}
-              className={`pill-btn ${catFilter === c.id ? 'active' : ''}`}
-              onClick={() => setCatFilter(c.id)}
+              id="btn-view-grid"
+              type="button"
+              className={`pill-btn ${viewMode === 'grid' ? 'active' : ''}`}
+              onClick={() => toggleViewMode('grid')}
+              aria-label="Vista Griglia"
             >
-              {c.label}
+              <LayoutGrid size={14} />
             </button>
-          ))}
+            <button
+              id="btn-view-compact"
+              type="button"
+              className={`pill-btn ${viewMode === 'compact' ? 'active' : ''}`}
+              onClick={() => toggleViewMode('compact')}
+              aria-label="Vista Lista Compatta"
+            >
+              <List size={14} />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Instances Grid + Dedicated Create New Instance CTA Card */}
+      {viewMode === 'compact' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {filtered.map((inst) => {
+            const isRunning = inst.status === 'running' || inst.status === 'starting';
+            const art = getGameArt(inst.template_id, inst.category);
+            return (
+              <div
+                id={`instance-row-${inst.id}`}
+                key={inst.id}
+                className="compact-instance-row"
+                onClick={() => onSelectInstance(inst.id)}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <div
+                    className="instance-icon-box"
+                    style={{ width: 34, height: 34, color: art.accent }}
+                  >
+                    {inst.category === 'horizon' && <Zap size={16} />}
+                    {inst.category === 'minecraft' && <Boxes size={16} />}
+                    {inst.category === 'steamcmd' && <Gamepad2 size={16} />}
+                    {inst.category === 'webservice' && <Globe size={16} />}
+                    {inst.category === 'generic' && <Cpu size={16} />}
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        fontSize: 14,
+                        color: '#fff6dc',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {inst.name}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+                      <span style={{ color: art.accent }}>{art.title}</span> • :{inst.port}
+                    </div>
+                  </div>
+                </div>
+
+                <span className={`status-badge status-${inst.status} compact-hide-mobile`}>
+                  <span className="status-dot" />
+                  {inst.status}
+                </span>
+
+                <span className="compact-hide-mobile" style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                  CPU {inst.cpu_percent.toFixed(1)}%
+                </span>
+
+                <span className="compact-hide-mobile" style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                  {formatRamPair(inst.memory_mb, inst.max_memory_mb, ramUnit)}
+                </span>
+
+                <span className="compact-hide-mobile" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                  <Users size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                  {inst.active_players.length}/{inst.max_players}
+                </span>
+
+                <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                  {isRunning ? (
+                    <button
+                      className="btn btn-danger btn-sm"
+                      disabled={busyId === inst.id}
+                      onClick={(e) => handleAction(e, inst.id, 'stop')}
+                    >
+                      <Square size={12} /> Stop
+                    </button>
+                  ) : (
+                    <button
+                      className="btn btn-success btn-sm"
+                      disabled={busyId === inst.id}
+                      onClick={(e) => handleAction(e, inst.id, 'start')}
+                    >
+                      <Play size={12} /> Avvia
+                    </button>
+                  )}
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    title="Console Live"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectInstance(inst.id, 'console');
+                    }}
+                  >
+                    <Terminal size={13} />
+                  </button>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectInstance(inst.id, 'status');
+                    }}
+                  >
+                    <Settings2 size={13} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+      /* Instances Grid + Dedicated Create New Instance CTA Card */
       <div className="grid-3">
         {filtered.map((inst) => {
           const memPct = inst.max_memory_mb
@@ -547,6 +694,7 @@ export const InstancesPage: React.FC<InstancesPageProps> = ({
           </div>
         </button>
       </div>
+      )}
     </div>
   );
 };

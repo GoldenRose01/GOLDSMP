@@ -16,6 +16,7 @@ mod security;
 mod sentinel;
 mod state;
 mod templates;
+mod templates_catalog;
 mod updater;
 mod webhooks;
 

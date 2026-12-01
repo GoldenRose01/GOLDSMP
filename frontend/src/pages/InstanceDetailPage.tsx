@@ -28,6 +28,7 @@ import {
   Check,
   Copy,
   Download,
+  ExternalLink,
   FileText,
   Folder,
   FolderPlus,
@@ -2973,7 +2974,7 @@ export const InstanceDetailPage: React.FC<InstanceDetailPageProps> = ({
               </div>
             </div>
 
-            <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 14 }}>
+            <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 12 }}>
               I backup vengono salvati compressi in{' '}
               <code style={{ color: 'var(--accent-hover)' }}>
                 {gdServerFolder || 'GOLDSMP-Server'}/{inst.name.replace(/[^a-zA-Z0-9_-]/g, '_')}_backup/
@@ -2981,6 +2982,42 @@ export const InstanceDetailPage: React.FC<InstanceDetailPageProps> = ({
               su Google Drive e in locale. Al superamento di <strong>{gdMaxBackups}</strong> backup per istanza,
               il più vecchio viene <strong>eliminato automaticamente</strong> sia su disco che su Google Drive.
             </p>
+
+            <div className="api-links-bar">
+              <span className="api-links-label">Richiedi API Google Drive:</span>
+              <a
+                href="https://console.cloud.google.com/apis/library/drive.googleapis.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="api-link-chip"
+              >
+                1. Abilita Drive API <ExternalLink size={12} />
+              </a>
+              <a
+                href="https://console.cloud.google.com/apis/credentials/consent"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="api-link-chip"
+              >
+                2. Consenso OAuth <ExternalLink size={12} />
+              </a>
+              <a
+                href="https://console.cloud.google.com/apis/credentials"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="api-link-chip"
+              >
+                3. Crea Client ID / Secret <ExternalLink size={12} />
+              </a>
+              <a
+                href="https://developers.google.com/oauthplayground/?scope=https://www.googleapis.com/auth/drive.file"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="api-link-chip"
+              >
+                OAuth Playground (Token) <ExternalLink size={12} />
+              </a>
+            </div>
 
             <div className="grid-3" style={{ marginBottom: 12 }}>
               <div className="field">

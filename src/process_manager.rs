@@ -1,5 +1,4 @@
 use crate::db::Database;
-use crate::files::dir_size_mb;
 use crate::models::{ConsoleLine, Instance};
 use crate::templates::find_template;
 use crate::webhooks;
@@ -150,26 +149,73 @@ impl ProcessManager {
             inst.disk_mb = rt.disk_mb;
             inst.active_players = rt.active_players.clone();
             inst.uptime_secs = rt.started_at.map(|s| s.elapsed().as_secs()).unwrap_or(0);
-        } else {
-            inst.disk_mb = dir_size_mb(&PathBuf::from(&inst.work_dir));
         }
         Some(inst)
     }
 
     pub fn list_instances(&self) -> Vec<Instance> {
-        let ids: Vec<String> = {
+        let mut instances: Vec<Instance> = {
             let conn = self.db.conn();
             let mut stmt = conn
-                .prepare("SELECT id FROM instances ORDER BY created_at ASC")
+                .prepare(
+                    "SELECT id, name, template_id, category, port, work_dir, executable, args_json, env_json, settings_json,
+                            auto_start, auto_restart, max_memory_mb, max_players, created_at
+                     FROM instances ORDER BY created_at ASC",
+                )
                 .unwrap();
-            stmt.query_map([], |r| r.get(0))
-                .unwrap()
-                .filter_map(|r| r.ok())
-                .collect()
-        };
-        ids.into_iter()
-            .filter_map(|id| self.load_instance(&id))
+            stmt.query_map([], |r| {
+                let args_str: String = r.get(7)?;
+                let env_str: String = r.get(8)?;
+                let set_str: String = r.get(9)?;
+                Ok(Instance {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    template_id: r.get(2)?,
+                    category: r.get(3)?,
+                    status: "stopped".into(),
+                    port: r.get::<_, i64>(4)? as u16,
+                    work_dir: r.get(5)?,
+                    executable: r.get(6)?,
+                    args: serde_json::from_str(&args_str).unwrap_or_default(),
+                    env_vars: serde_json::from_str(&env_str).unwrap_or_default(),
+                    settings: serde_json::from_str(&set_str).unwrap_or_default(),
+                    auto_start: r.get::<_, i64>(10)? != 0,
+                    auto_restart: r.get::<_, i64>(11)? != 0,
+                    max_memory_mb: r.get::<_, i64>(12)? as u64,
+                    max_players: r.get::<_, i64>(13)? as u32,
+                    pid: None,
+                    cpu_percent: 0.0,
+                    memory_mb: 0.0,
+                    disk_mb: 0.0,
+                    active_players: Vec::new(),
+                    uptime_secs: 0,
+                    created_at: r.get(14)?,
+                })
+            })
+            .unwrap()
+            .filter_map(|r| r.ok())
             .collect()
+        };
+
+        let map = self.runtimes.lock().unwrap();
+        for inst in &mut instances {
+            if let Some(rt) = map.get(&inst.id) {
+                inst.status = rt.status.clone();
+                inst.pid = rt.pid;
+                inst.cpu_percent = rt.cpu_percent;
+                inst.memory_mb = rt.memory_mb;
+                inst.disk_mb = rt.disk_mb;
+                inst.active_players = rt.active_players.clone();
+                inst.uptime_secs = rt.started_at.map(|s| s.elapsed().as_secs()).unwrap_or(0);
+            }
+        }
+        instances
+    }
+
+    pub fn update_instance_disk_mb(&self, instance_id: &str, disk_mb: f64) {
+        let mut map = self.runtimes.lock().unwrap();
+        let rt = map.entry(instance_id.to_string()).or_insert_with(RuntimeState::new);
+        rt.disk_mb = disk_mb;
     }
 
     pub async fn start_instance(self: &Arc<Self>, instance_id: &str) -> Result<(), String> {

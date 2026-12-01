@@ -17,6 +17,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   DownloadCloud,
+  ExternalLink,
   Plus,
   RefreshCw,
   Save,
@@ -454,6 +455,25 @@ export const WebhooksPage: React.FC<{
       <div className="card">
         <div className="card-header">
           <span className="card-title">Webhook in Uscita (Discord / Custom HTTP)</span>
+        </div>
+        <div className="api-links-bar">
+          <span className="api-links-label">Link Diretti API:</span>
+          <a
+            href="https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="api-link-chip"
+          >
+            Guida Crea Webhook Discord <ExternalLink size={12} />
+          </a>
+          <a
+            href="https://discord.com/developers/applications"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="api-link-chip"
+          >
+            Discord Developer Portal <ExternalLink size={12} />
+          </a>
         </div>
         <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
           <input placeholder="Nome (es. Discord Staff)" value={name} onChange={(e) => setName(e.target.value)} />
@@ -1039,12 +1059,48 @@ export const SettingsPage: React.FC<{
           </div>
         </div>
 
-        <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 14 }}>
+        <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 12 }}>
           Il client OAuth viene caricato automaticamente all&apos;installazione da{' '}
           <code style={{ color: 'var(--accent-hover)' }}>goldsmp-data/oauth_client.json</code> o dalle variabili{' '}
           <code style={{ color: 'var(--accent-hover)' }}>GOLDSMP_OAUTH_CLIENT_ID</code> /{' '}
           <code style={{ color: 'var(--accent-hover)' }}>GOLDSMP_OAUTH_CLIENT_SECRET</code>. Puoi anche importare il JSON di Google Cloud qui sotto per renderlo persistente.
         </p>
+
+        <div className="api-links-bar">
+          <span className="api-links-label">Richiedi API Google Drive:</span>
+          <a
+            href="https://console.cloud.google.com/apis/library/drive.googleapis.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="api-link-chip"
+          >
+            1. Abilita Drive API <ExternalLink size={12} />
+          </a>
+          <a
+            href="https://console.cloud.google.com/apis/credentials/consent"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="api-link-chip"
+          >
+            2. Consenso OAuth <ExternalLink size={12} />
+          </a>
+          <a
+            href="https://console.cloud.google.com/apis/credentials"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="api-link-chip"
+          >
+            3. Crea Client ID / Secret <ExternalLink size={12} />
+          </a>
+          <a
+            href="https://developers.google.com/oauthplayground/?scope=https://www.googleapis.com/auth/drive.file"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="api-link-chip"
+          >
+            OAuth Playground (Token) <ExternalLink size={12} />
+          </a>
+        </div>
 
         <div className="grid-3" style={{ marginBottom: 12 }}>
           <div className="field">
@@ -1311,6 +1367,33 @@ export const SettingsPage: React.FC<{
         <div className="card">
           <div className="card-header">
             <span className="card-title">OIDC Single Sign-On (Authentik / Keycloak / Google OIDC)</span>
+          </div>
+          <div className="api-links-bar">
+            <span className="api-links-label">Crea App OIDC / OAuth:</span>
+            <a
+              href="https://console.cloud.google.com/apis/credentials"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="api-link-chip"
+            >
+              Google Cloud <ExternalLink size={12} />
+            </a>
+            <a
+              href="https://discord.com/developers/applications"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="api-link-chip"
+            >
+              Discord <ExternalLink size={12} />
+            </a>
+            <a
+              href="https://github.com/settings/developers"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="api-link-chip"
+            >
+              GitHub OAuth <ExternalLink size={12} />
+            </a>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>

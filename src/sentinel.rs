@@ -267,21 +267,28 @@ impl SentinelMonitor {
         }
 
         let instances = self.pm.list_instances();
+        let probe_futures = instances.iter().map(|inst| {
+            let is_running = inst.status == "running";
+            let port = inst.port;
+            async move {
+                if is_running {
+                    probe_tcp_port(port).await
+                } else {
+                    (false, None)
+                }
+            }
+        });
+        let probe_results = futures::future::join_all(probe_futures).await;
+
         let mut health_reports: Vec<SentinelInstanceHealth> = Vec::with_capacity(instances.len());
         let mut to_heal: Vec<(String, String, String)> = Vec::new();
 
-        for inst in instances {
+        for (inst, (port_reachable, latency_ms)) in instances.into_iter().zip(probe_results.into_iter()) {
             let now_str = Utc::now().to_rfc3339();
             let mem_pct = if inst.max_memory_mb > 0 {
                 ((inst.memory_mb / inst.max_memory_mb as f64) * 100.0) as f32
             } else {
                 0.0
-            };
-
-            let (port_reachable, latency_ms) = if inst.status == "running" {
-                probe_tcp_port(inst.port).await
-            } else {
-                (false, None)
             };
 
             let mut fail_cnt = {

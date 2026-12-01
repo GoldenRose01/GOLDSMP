@@ -446,6 +446,11 @@ pub fn build_direct_login_portal_html(cfg: &GDriveConfig, force_portal: bool) ->
       <div class="option-desc">
         Carica il file <code>client_secret.json</code> / <code>oauth_client.json</code> scaricato da Google Cloud Console per compilare automaticamente Client ID e Secret, oppure inseriscili qui sotto. Redirect URI consigliato: <code>{redirect_uri}</code>
       </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer" style="font-size:12px;color:#38bdf8;background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.3);padding:5px 10px;border-radius:6px;text-decoration:none">1. Abilita Google Drive API &nearr;</a>
+        <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener noreferrer" style="font-size:12px;color:#f5b932;background:rgba(245,185,50,0.1);border:1px solid rgba(245,185,50,0.3);padding:5px 10px;border-radius:6px;text-decoration:none">2. Consenso OAuth &nearr;</a>
+        <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" style="font-size:12px;color:#4ade80;background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.3);padding:5px 10px;border-radius:6px;text-decoration:none">3. Crea Client ID / Secret &nearr;</a>
+      </div>
       <div style="margin-bottom:8px">
         <input type="file" id="jsonFile" accept=".json,application/json" style="font-size:12px;padding:7px" />
       </div>

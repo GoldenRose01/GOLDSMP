@@ -127,8 +127,21 @@ export function App() {
     if (!user) return;
     api<AppTemplate[]>('/api/templates').then(setTemplates).catch(() => {});
     refreshCore();
-    const timer = setInterval(refreshCore, 4000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (!document.hidden) {
+        refreshCore();
+      }
+    }, 4000);
+    const onVisible = () => {
+      if (!document.hidden) {
+        refreshCore();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [user]);
 
   const selectedInstance = useMemo(
@@ -273,7 +286,7 @@ export function App() {
             <div className="brand-info">
               <span className="brand-name">{settings?.panel_name || 'GOLDSMP'}</span>
               <span className="brand-sub">
-                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '1.10.0'} • ADS Rust
+                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '1.11.0'} • ADS Rust
               </span>
             </div>
           </div>
@@ -650,6 +663,36 @@ export function App() {
             </span>
           </div>
         </header>
+
+        {selectedInstance && (
+          <div className="mobile-instance-tabs" role="tablist" aria-label="Menu Istanza Mobile">
+            <button
+              type="button"
+              className="mobile-tab-chip"
+              onClick={() => setSelectedInstanceId(null)}
+            >
+              <ArrowLeft size={13} />
+              <span>Istanze</span>
+            </button>
+            {instanceNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = instanceTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`mobile-tab-chip ${active ? 'active' : ''}`}
+                  onClick={() => setInstanceTab(item.id)}
+                >
+                  <Icon size={13} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {showRefreshBanner && (
           <div

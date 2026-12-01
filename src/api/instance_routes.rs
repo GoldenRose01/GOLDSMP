@@ -85,20 +85,21 @@ pub async fn create_instance(
         }
     }
 
-    let used_ports: Vec<u16> = state.pm.list_instances().into_iter().map(|i| i.port).collect();
+    let used_ports: std::collections::HashSet<u16> =
+        state.pm.list_instances().into_iter().map(|i| i.port).collect();
     let port = match req.port {
         Some(p) if !used_ports.contains(&p) => p,
         _ => {
             if tpl.category == "minecraft" || tpl.category == "horizon" {
-                // Allocate inside the standard router range 25565..=25569, then 25560..=25564
+                // Allocate inside the standard router range 25565..=25569, then 25560..=25564, then up to 27999
                 (25565..=25569)
                     .chain(25560..=25564)
-                    .chain(25570..=25599)
+                    .chain(25570..=27999)
                     .find(|p| !used_ports.contains(p))
                     .unwrap_or(tpl.default_port)
             } else {
                 let mut p = req.port.unwrap_or(tpl.default_port);
-                while used_ports.contains(&p) {
+                while used_ports.contains(&p) && p < 65500 {
                     p += 1;
                 }
                 p
