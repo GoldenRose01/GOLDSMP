@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { api, getToken, setToken } from './api/client';
+import { api, clearAllSessionData, getToken, setToken } from './api/client';
 import {
   AppTemplate,
   HostSystemInfo,
@@ -73,6 +73,15 @@ export function App() {
   };
 
   useEffect(() => {
+    const onUnauthorized = () => {
+      clearAllSessionData();
+      setUser(null);
+      setSelectedInstanceId(null);
+      setInstances([]);
+      setAuthChecked(true);
+    };
+    window.addEventListener('goldsmp-unauthorized', onUnauthorized);
+
     api<PanelSettings>('/api/settings')
       .then((s) => {
         setSettings(s);
@@ -85,11 +94,16 @@ export function App() {
     if (getToken()) {
       api<User>('/api/auth/me')
         .then((u) => setUser(u))
-        .catch(() => setToken(null))
+        .catch(() => clearAllSessionData())
         .finally(() => setAuthChecked(true));
     } else {
+      clearAllSessionData();
       setAuthChecked(true);
     }
+
+    return () => {
+      window.removeEventListener('goldsmp-unauthorized', onUnauthorized);
+    };
   }, []);
 
   // Keyboard shortcut Ctrl+K / Cmd+K for AMP-style quick jump
@@ -157,14 +171,6 @@ export function App() {
     setMobileMenuOpen(false);
   };
 
-  if (!authChecked) {
-    return null;
-  }
-
-  if (!user) {
-    return <LoginView settings={settings} onLogin={(u) => setUser(u)} />;
-  }
-
   const navItems: { id: NavPage; label: string; icon: React.ElementType }[] = [
     { id: 'instances', label: 'Istanze', icon: Server },
     { id: 'sentinel', label: 'Coolify Sentinel', icon: ShieldCheck },
@@ -201,6 +207,9 @@ export function App() {
 
   const logout = () => {
     setToken(null);
+    clearAllSessionData();
+    setSelectedInstanceId(null);
+    setInstances([]);
     setUser(null);
   };
 
@@ -251,6 +260,33 @@ export function App() {
     return list.slice(0, 10);
   }, [quickQuery, instances]);
 
+  if (!authChecked) {
+    return (
+      <div
+        style={{
+          minHeight: '100dvh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 12,
+          color: 'var(--text-secondary)',
+        }}
+      >
+        <div className="brand-mark" style={{ width: 44, height: 44 }}>
+          <Zap size={22} />
+        </div>
+        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>
+          Verifica sessione GOLDSMP...
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginView settings={settings} onLogin={(u) => setUser(u)} />;
+  }
+
   const sentinelDotColor =
     sentinelStatus?.agent_state === 'critical'
       ? 'var(--danger)'
@@ -286,7 +322,7 @@ export function App() {
             <div className="brand-info">
               <span className="brand-name">{settings?.panel_name || 'GOLDSMP'}</span>
               <span className="brand-sub">
-                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '1.11.0'} • ADS Rust
+                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '1.11.1'} • ADS Rust
               </span>
             </div>
           </div>

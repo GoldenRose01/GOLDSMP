@@ -22,6 +22,14 @@ struct FrontendAssets;
 async fn static_handler(State(state): State<AppState>, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let file_path = if path.is_empty() { "index.html" } else { path };
+    let is_asset_request = file_path.starts_with("assets/")
+        || file_path.ends_with(".js")
+        || file_path.ends_with(".css")
+        || file_path.ends_with(".map")
+        || file_path.ends_with(".svg")
+        || file_path.ends_with(".png")
+        || file_path.ends_with(".ico")
+        || file_path.ends_with(".woff2");
 
     // 1. Check zero-downtime hot-swapped UI directory first (downloaded by AutoUpdater)
     let override_dir = state.data_dir.join("ui-override");
@@ -30,30 +38,41 @@ async fn static_handler(State(state): State<AppState>, uri: Uri) -> Response {
         if candidate.is_file() {
             if let Ok(bytes) = std::fs::read(&candidate) {
                 let mime = mime_guess::from_path(file_path).first_or_octet_stream();
+                let cache = if file_path == "index.html" {
+                    "no-store, no-cache, must-revalidate, max-age=0"
+                } else {
+                    "no-cache"
+                };
                 return (
                     StatusCode::OK,
                     [
                         (header::CONTENT_TYPE, mime.as_ref().to_string()),
-                        (header::CACHE_CONTROL, "no-cache".to_string()),
+                        (header::CACHE_CONTROL, cache.to_string()),
                     ],
                     bytes,
                 )
                     .into_response();
             }
         }
-        // SPA fallback from hot-swapped UI
-        let override_index = override_dir.join("index.html");
-        if override_index.is_file() {
-            if let Ok(bytes) = std::fs::read(&override_index) {
-                return (
-                    StatusCode::OK,
-                    [
-                        (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
-                        (header::CACHE_CONTROL, "no-cache".to_string()),
-                    ],
-                    bytes,
-                )
-                    .into_response();
+        // SPA fallback from hot-swapped UI (only for non-asset routes)
+        if !is_asset_request {
+            let override_index = override_dir.join("index.html");
+            if override_index.is_file() {
+                if let Ok(bytes) = std::fs::read(&override_index) {
+                    return (
+                        StatusCode::OK,
+                        [
+                            (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
+                            (
+                                header::CACHE_CONTROL,
+                                "no-store, no-cache, must-revalidate, max-age=0".to_string(),
+                            ),
+                            (header::PRAGMA, "no-cache".to_string()),
+                        ],
+                        bytes,
+                    )
+                        .into_response();
+                }
             }
         }
     }
@@ -61,19 +80,40 @@ async fn static_handler(State(state): State<AppState>, uri: Uri) -> Response {
     // 2. Fallback to embedded frontend compiled into the Rust binary
     if let Some(content) = FrontendAssets::get(file_path) {
         let mime = mime_guess::from_path(file_path).first_or_octet_stream();
+        let cache = if file_path == "index.html" {
+            "no-store, no-cache, must-revalidate, max-age=0"
+        } else if file_path.starts_with("assets/") {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-cache"
+        };
         return (
             StatusCode::OK,
-            [(header::CONTENT_TYPE, mime.as_ref().to_string())],
+            [
+                (header::CONTENT_TYPE, mime.as_ref().to_string()),
+                (header::CACHE_CONTROL, cache.to_string()),
+            ],
             content.data.into_owned(),
         )
             .into_response();
+    }
+
+    if is_asset_request {
+        return (StatusCode::NOT_FOUND, "Asset non trovato").into_response();
     }
 
     // SPA fallback to embedded index.html
     if let Some(index) = FrontendAssets::get("index.html") {
         return (
             StatusCode::OK,
-            [(header::CONTENT_TYPE, "text/html; charset=utf-8".to_string())],
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
+                (
+                    header::CACHE_CONTROL,
+                    "no-store, no-cache, must-revalidate, max-age=0".to_string(),
+                ),
+                (header::PRAGMA, "no-cache".to_string()),
+            ],
             index.data.into_owned(),
         )
             .into_response();

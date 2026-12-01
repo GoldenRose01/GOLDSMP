@@ -1,12 +1,52 @@
 const TOKEN_KEY = 'goldsmp_token';
 
+export function clearAllSessionData() {
+  try {
+    sessionStorage.clear();
+  } catch {}
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    // Remove any legacy persisted session/cache keys
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('goldsmp_')) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {}
+  try {
+    if (document.cookie) {
+      for (const raw of document.cookie.split(';')) {
+        const eq = raw.indexOf('=');
+        const name = (eq > -1 ? raw.slice(0, eq) : raw).trim();
+        if (name) {
+          document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/`;
+        }
+      }
+    }
+  } catch {}
+}
+
 export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  try {
+    // Migrate away from any legacy localStorage token so closed sessions never persist
+    if (localStorage.getItem(TOKEN_KEY)) {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function setToken(token: string | null) {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    if (token) {
+      sessionStorage.setItem(TOKEN_KEY, token);
+    } else {
+      sessionStorage.removeItem(TOKEN_KEY);
+    }
+  } catch {}
 }
 
 export async function api<T = unknown>(
@@ -16,16 +56,17 @@ export async function api<T = unknown>(
   const token = getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'Cache-Control': 'no-cache',
     ...(options.headers as Record<string, string> || {}),
   };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(path, { ...options, headers, cache: 'no-store' });
   if (res.status === 401 && !path.includes('/auth/login')) {
-    setToken(null);
-    window.location.reload();
+    clearAllSessionData();
+    window.dispatchEvent(new Event('goldsmp-unauthorized'));
     throw new Error('Sessione scaduta');
   }
   if (!res.ok) {
