@@ -54,6 +54,27 @@ pub async fn create_instance(
     auth: AuthUser,
     Json(req): Json<CreateInstanceReq>,
 ) -> Result<Json<Instance>, (StatusCode, String)> {
+    let lic = crate::license::get_license_status(&state.db, &state.data_dir);
+    if !lic.active {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Licenza non attiva su questo dispositivo. Attiva una chiave Basic o Full per creare istanze."
+                .into(),
+        ));
+    }
+    if lic.max_instances > 0 {
+        let current_count = state.pm.list_instances().len();
+        if current_count >= lic.max_instances {
+            return Err((
+                StatusCode::FORBIDDEN,
+                format!(
+                    "Limite licenza BASIC raggiunto (max {} istanze). Passa alla licenza FULL per istanze illimitate!",
+                    lic.max_instances
+                ),
+            ));
+        }
+    }
+
     if req.name.trim().is_empty() {
         return Err((StatusCode::BAD_REQUEST, "Il nome dell'istanza è obbligatorio".into()));
     }
@@ -322,6 +343,32 @@ pub async fn start_instance(
     auth: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Instance>, (StatusCode, String)> {
+    let lic = crate::license::get_license_status(&state.db, &state.data_dir);
+    if !lic.active {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Licenza non attiva su questo dispositivo. Attiva una chiave Basic o Full per avviare i server."
+                .into(),
+        ));
+    }
+    if lic.max_instances > 0 {
+        let running_count = state
+            .pm
+            .list_instances()
+            .into_iter()
+            .filter(|i| i.status == "running" || i.status == "starting")
+            .count();
+        if running_count >= lic.max_instances {
+            return Err((
+                StatusCode::FORBIDDEN,
+                format!(
+                    "Limite licenza BASIC raggiunto (max {} istanze attive). Passa a FULL per istanze illimitate!",
+                    lic.max_instances
+                ),
+            ));
+        }
+    }
+
     // Before starting a Minecraft Java instance, ensure server.jar exists (auto-download if missing!)
     if let Some(mut inst) = state.pm.load_instance(&id) {
         let wd = PathBuf::from(&inst.work_dir);

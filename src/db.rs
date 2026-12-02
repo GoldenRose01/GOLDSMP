@@ -168,6 +168,31 @@ impl Database {
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS issued_licenses (
+                key TEXT PRIMARY KEY,
+                tier TEXT NOT NULL,
+                max_instances INTEGER NOT NULL,
+                bound_device_id TEXT,
+                activated_at TEXT,
+                note TEXT NOT NULL DEFAULT '',
+                revoked INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS used_license_keys (
+                key_hash TEXT PRIMARY KEY,
+                device_id TEXT NOT NULL,
+                activated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS linked_nodes (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL,
+                pairing_token TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
             ",
         )?;
         Ok(())

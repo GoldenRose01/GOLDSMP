@@ -4,6 +4,7 @@ import {
   AppTemplate,
   HostSystemInfo,
   Instance,
+  LicenseStatus,
   PanelSettings,
   SentinelStatus,
   UpdateStatus,
@@ -15,6 +16,7 @@ import { InstancesPage } from './pages/InstancesPage';
 import { InstanceDetailPage, InstanceTabId } from './pages/InstanceDetailPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AuditLogPage, SentinelPage, SettingsPage, UsersPage, WebhooksPage } from './pages/OpsPages';
+import { LicenseActivationGate, LicenseAndProducerPage, NodesPage } from './pages/NodesAndLicensePages';
 import { formatRamValue, useRamUnit } from './utils/ramUnit';
 import {
   Activity,
@@ -27,8 +29,10 @@ import {
   Folder,
   Globe,
   HardDrive,
+  KeyRound,
   LogOut,
   Menu,
+  Network,
   Package,
   Plus,
   RefreshCw,
@@ -43,11 +47,13 @@ import {
   Zap,
 } from 'lucide-react';
 
-type NavPage = 'instances' | 'sentinel' | 'analytics' | 'webhooks' | 'users' | 'audit' | 'settings';
+type NavPage = 'instances' | 'nodes' | 'sentinel' | 'analytics' | 'webhooks' | 'users' | 'audit' | 'license' | 'settings';
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [license, setLicense] = useState<LicenseStatus | null>(null);
+  const [licenseChecked, setLicenseChecked] = useState(false);
   const [settings, setSettings] = useState<PanelSettings | null>(null);
   const [sysInfo, setSysInfo] = useState<HostSystemInfo | null>(null);
   const [instances, setInstances] = useState<Instance[]>([]);
@@ -136,7 +142,16 @@ export function App() {
   };
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setLicense(null);
+      setLicenseChecked(false);
+      return;
+    }
+    api<LicenseStatus>('/api/license/status')
+      .then(setLicense)
+      .catch(() => {})
+      .finally(() => setLicenseChecked(true));
+
     api<AppTemplate[]>('/api/templates').then(setTemplates).catch(() => {});
     api<UpdateStatus>('/api/updater/status').then(setUpdateStatus).catch(() => {});
     refreshCore();
@@ -178,11 +193,13 @@ export function App() {
 
   const navItems: { id: NavPage; label: string; icon: React.ElementType }[] = [
     { id: 'instances', label: 'Istanze', icon: Server },
+    { id: 'nodes', label: 'Nodi Multi-Server', icon: Network },
     { id: 'sentinel', label: 'Coolify Sentinel', icon: ShieldCheck },
     { id: 'analytics', label: 'Analytics & Geo', icon: BarChart3 },
     { id: 'webhooks', label: 'Webhook', icon: Webhook },
     { id: 'users', label: 'Utenti & Ruoli', icon: Users },
     { id: 'audit', label: 'Audit Log', icon: FileClock },
+    { id: 'license', label: 'Licenza & Chiavi', icon: KeyRound },
     { id: 'settings', label: 'Impostazioni & OAuth', icon: Settings },
   ];
 
@@ -215,6 +232,7 @@ export function App() {
     clearAllSessionData();
     setSelectedInstanceId(null);
     setInstances([]);
+    setLicense(null);
     setUser(null);
   };
 
@@ -292,6 +310,43 @@ export function App() {
     return <LoginView settings={settings} onLogin={(u) => setUser(u)} />;
   }
 
+  if (!licenseChecked) {
+    return (
+      <div
+        style={{
+          minHeight: '100dvh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 12,
+          color: 'var(--text-secondary)',
+        }}
+      >
+        <div className="brand-mark" style={{ width: 44, height: 44 }}>
+          <KeyRound size={22} />
+        </div>
+        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>
+          Verifica licenza dispositivo...
+        </div>
+      </div>
+    );
+  }
+
+  if (license && !license.active) {
+    return (
+      <>
+        <LicenseActivationGate
+          license={license}
+          onActivated={(next) => setLicense(next)}
+          onLogout={logout}
+          onNotify={notify}
+        />
+        {toast && <div className="toast">{toast}</div>}
+      </>
+    );
+  }
+
   const sentinelDotColor =
     sentinelStatus?.agent_state === 'critical'
       ? 'var(--danger)'
@@ -327,7 +382,7 @@ export function App() {
             <div className="brand-info">
               <span className="brand-name">{settings?.panel_name || 'GOLDSMP'}</span>
               <span className="brand-sub">
-                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '1.14.0'} • ADS Rust
+                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '2.0.0'} • ADS Rust
               </span>
             </div>
           </div>
@@ -785,6 +840,8 @@ export function App() {
               onOpenSentinel={() => setPage('sentinel')}
               onNotify={notify}
             />
+          ) : page === 'nodes' ? (
+            <NodesPage license={license} onNotify={notify} />
           ) : page === 'sentinel' ? (
             <SentinelPage
               onSelectInstance={(id) => openInstance(id, 'status')}
@@ -798,6 +855,12 @@ export function App() {
             <UsersPage onNotify={notify} />
           ) : page === 'audit' ? (
             <AuditLogPage />
+          ) : page === 'license' ? (
+            <LicenseAndProducerPage
+              license={license}
+              onLicenseUpdated={(next) => setLicense(next)}
+              onNotify={notify}
+            />
           ) : (
             <SettingsPage
               settings={settings}

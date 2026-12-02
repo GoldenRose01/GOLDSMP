@@ -1063,7 +1063,7 @@ pub async fn gdrive_update_config(
     auth: AuthUser,
     Json(req): Json<UpdateGDriveConfigReq>,
 ) -> Result<Json<crate::gdrive_backup::GDrivePublicStatus>, (StatusCode, String)> {
-    if auth.0.role != "admin" {
+    if !auth.has_full_access() {
         return Err((
             StatusCode::FORBIDDEN,
             "Solo il Superadmin può configurare lo Storage Backup del pannello".into(),
@@ -1125,7 +1125,7 @@ pub async fn gdrive_import_client_json(
     auth: AuthUser,
     Json(req): Json<ImportOAuthClientJsonReq>,
 ) -> Result<Json<crate::gdrive_backup::GDrivePublicStatus>, (StatusCode, String)> {
-    if auth.0.role != "admin" {
+    if !auth.has_full_access() {
         return Err((
             StatusCode::FORBIDDEN,
             "Solo il Superadmin può importare le credenziali Drive".into(),
@@ -1191,7 +1191,7 @@ pub async fn gdrive_auth_url(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    if auth.0.role != "admin" {
+    if !auth.has_full_access() {
         return Err((
             StatusCode::FORBIDDEN,
             "Solo il Superadmin può collegare il Drive del pannello".into(),
@@ -1362,7 +1362,7 @@ pub async fn gdrive_disconnect(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<crate::gdrive_backup::GDrivePublicStatus>, (StatusCode, String)> {
-    if auth.0.role != "admin" {
+    if !auth.has_full_access() {
         return Err((
             StatusCode::FORBIDDEN,
             "Solo il Superadmin può scollegare il Drive del pannello".into(),

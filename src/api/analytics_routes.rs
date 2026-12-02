@@ -365,7 +365,7 @@ pub async fn gdpr_anonymize_ips(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    if auth.0.role != "admin" {
+    if !auth.has_full_access() {
         return Err((StatusCode::FORBIDDEN, "Solo gli amministratori possono eseguire l'anonimizzazione GDPR".into()));
     }
     let (sessions_updated, logs_updated) = {

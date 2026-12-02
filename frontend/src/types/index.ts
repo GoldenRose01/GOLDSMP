@@ -294,6 +294,52 @@ export interface GDrivePublicStatus {
   external_backup_dir?: string;
 }
 
+export interface LicenseStatus {
+  active: boolean;
+  tier: 'none' | 'basic' | 'full';
+  max_instances: number;
+  device_id: string;
+  key_masked?: string;
+  activated_at?: string;
+  reason?: string;
+  producer_enabled: boolean;
+  license_server_url?: string;
+}
+
+export interface IssuedLicense {
+  key: string;
+  tier: 'basic' | 'full';
+  max_instances: number;
+  bound_device_id?: string;
+  activated_at?: string;
+  note: string;
+  revoked: boolean;
+  created_at: string;
+}
+
+export interface NodeSelfConfig {
+  role: 'controller' | 'agent';
+  node_name: string;
+  pairing_token: string;
+}
+
+export interface NodeOverview {
+  id: string;
+  name: string;
+  url: string;
+  role: string;
+  is_primary: boolean;
+  online: boolean;
+  device_id: string;
+  cpu_usage_percent: number;
+  used_memory_mb: number;
+  total_memory_mb: number;
+  instances_count: number;
+  running_count: number;
+  instances: Instance[];
+  error?: string;
+}
+
 export interface McLoaderStatus {
   loader: string;
   available_versions: string[];

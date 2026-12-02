@@ -2,6 +2,8 @@ pub mod analytics_routes;
 pub mod auth_routes;
 pub mod file_routes;
 pub mod instance_routes;
+pub mod license_routes;
+pub mod node_routes;
 pub mod ops_routes;
 
 use crate::state::AppState;
@@ -253,6 +255,35 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/sentinel/status", get(ops_routes::sentinel_status))
         .route("/api/sentinel/check", post(ops_routes::sentinel_check_now))
         .route("/api/sentinel/config", put(ops_routes::sentinel_update_config))
+        // Hardware-Locked Licensing & Producer Key Studio
+        .route("/api/license/status", get(license_routes::get_license_status))
+        .route("/api/license/activate", post(license_routes::activate_license))
+        .route("/api/producer/activate", post(license_routes::producer_activate))
+        .route(
+            "/api/producer/keys",
+            get(license_routes::producer_list_keys).post(license_routes::producer_generate_key),
+        )
+        .route("/api/producer/keys/revoke", post(license_routes::producer_revoke_key))
+        // Multi-Node Controller + Agent (AMP ADS style)
+        .route(
+            "/api/nodes/self",
+            get(node_routes::get_self_node).put(node_routes::update_self_node),
+        )
+        .route(
+            "/api/nodes",
+            get(node_routes::list_nodes_overview).post(node_routes::add_remote_node),
+        )
+        .route("/api/nodes/:id", delete(node_routes::remove_remote_node))
+        .route(
+            "/api/nodes/:node_id/instances/:inst_id/:action",
+            post(node_routes::proxy_remote_instance_action),
+        )
+        .route("/api/node/info", get(node_routes::agent_info))
+        .route("/api/node/instances", get(node_routes::agent_instances))
+        .route(
+            "/api/node/instances/:inst_id/:action",
+            post(node_routes::agent_instance_action),
+        )
         // Embedded SPA Frontend (with zero-downtime hot-swap override)
         .fallback(static_handler)
         .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024))
