@@ -1,6 +1,15 @@
 use crate::models::{AppTemplate, LogPatterns, TemplateSettingField};
+use std::sync::OnceLock;
+
+static TEMPLATES_CACHE: OnceLock<Vec<AppTemplate>> = OnceLock::new();
 
 pub fn builtin_templates() -> Vec<AppTemplate> {
+    TEMPLATES_CACHE
+        .get_or_init(build_builtin_templates)
+        .clone()
+}
+
+fn build_builtin_templates() -> Vec<AppTemplate> {
     let mut list = vec![
         // 0. Horizon MC (Minecraft 26.3 rewritten in Rust)
         AppTemplate {

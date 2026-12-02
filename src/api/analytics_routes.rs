@@ -92,26 +92,29 @@ pub async fn get_analytics_overview(
 ) -> Json<AnalyticsOverview> {
     let conn = state.db.conn();
 
-    let unique_players: i64 = conn
-        .query_row("SELECT COUNT(DISTINCT player_name) FROM player_sessions", [], |r| r.get(0))
-        .unwrap_or(0);
-    let total_sessions: i64 = conn
-        .query_row("SELECT COUNT(*) FROM player_sessions", [], |r| r.get(0))
-        .unwrap_or(0);
-    let active_sessions: i64 = conn
-        .query_row("SELECT COUNT(*) FROM player_sessions WHERE left_at IS NULL", [], |r| r.get(0))
-        .unwrap_or(0);
-    let total_playtime_secs: i64 = conn
-        .query_row("SELECT COALESCE(SUM(duration_secs), 0) FROM player_sessions", [], |r| r.get(0))
-        .unwrap_or(0);
+    let (unique_players, total_sessions, active_sessions, total_playtime_secs, countries_count): (
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+    ) = conn
+        .query_row(
+            "SELECT COUNT(DISTINCT player_name),
+                    COUNT(*),
+                    COALESCE(SUM(CASE WHEN left_at IS NULL THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(duration_secs), 0),
+                    COUNT(DISTINCT country_code)
+             FROM player_sessions",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap_or((0, 0, 0, 0, 0));
     let avg_session_secs = if total_sessions > 0 {
         total_playtime_secs / total_sessions
     } else {
         0
     };
-    let countries_count: i64 = conn
-        .query_row("SELECT COUNT(DISTINCT country_code) FROM player_sessions", [], |r| r.get(0))
-        .unwrap_or(0);
 
     let mut lb_stmt = conn
         .prepare(

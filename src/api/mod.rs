@@ -261,5 +261,6 @@ pub fn build_router(state: AppState) -> Router {
             crate::security::security_middleware,
         ))
         .layer(cors)
+        .layer(tower_http::compression::CompressionLayer::new())
         .with_state(state)
 }

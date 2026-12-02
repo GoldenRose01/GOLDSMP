@@ -1,13 +1,13 @@
 [package]
 name = "goldsmp"
-version = "1.13.0-eu"
+version = "1.14.0"
 edition = "2021"
 description = "GOLDSMP — Greatest Optimized Lightweight Dedicated Server Management Panel written in Rust"
 
 [dependencies]
 axum = { version = "0.7", features = ["ws", "multipart"] }
 tokio = { version = "1", features = ["full"] }
-tower-http = { version = "0.5", features = ["cors", "trace"] }
+tower-http = { version = "0.5", features = ["cors", "trace", "compression-gzip"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }

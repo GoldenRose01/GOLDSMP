@@ -124,15 +124,13 @@ export function App() {
   const refreshCore = async () => {
     if (!user) return;
     try {
-      const [insts, info, upd, sent] = await Promise.all([
+      const [insts, info, sent] = await Promise.all([
         api<Instance[]>('/api/instances'),
         api<HostSystemInfo>('/api/system/info'),
-        api<UpdateStatus>('/api/updater/status'),
         api<SentinelStatus>('/api/sentinel/status').catch(() => null),
       ]);
       setInstances(insts);
       setSysInfo(info);
-      setUpdateStatus(upd);
       if (sent) setSentinelStatus(sent);
     } catch {}
   };
@@ -140,12 +138,18 @@ export function App() {
   useEffect(() => {
     if (!user) return;
     api<AppTemplate[]>('/api/templates').then(setTemplates).catch(() => {});
+    api<UpdateStatus>('/api/updater/status').then(setUpdateStatus).catch(() => {});
     refreshCore();
     const timer = setInterval(() => {
       if (!document.hidden) {
         refreshCore();
       }
     }, 4000);
+    const updaterTimer = setInterval(() => {
+      if (!document.hidden) {
+        api<UpdateStatus>('/api/updater/status').then(setUpdateStatus).catch(() => {});
+      }
+    }, 60000);
     const onVisible = () => {
       if (!document.hidden) {
         refreshCore();
@@ -154,6 +158,7 @@ export function App() {
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearInterval(timer);
+      clearInterval(updaterTimer);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [user]);
@@ -322,7 +327,7 @@ export function App() {
             <div className="brand-info">
               <span className="brand-name">{settings?.panel_name || 'GOLDSMP'}</span>
               <span className="brand-sub">
-                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '1.13.0.eu'} • ADS Rust
+                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '1.14.0'} • ADS Rust
               </span>
             </div>
           </div>

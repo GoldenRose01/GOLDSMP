@@ -102,6 +102,9 @@ impl Database {
             );
             CREATE INDEX IF NOT EXISTS idx_sessions_inst ON player_sessions(instance_id);
             CREATE INDEX IF NOT EXISTS idx_sessions_player ON player_sessions(player_name);
+            CREATE INDEX IF NOT EXISTS idx_sessions_joined ON player_sessions(joined_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_sessions_active ON player_sessions(left_at) WHERE left_at IS NULL;
+            CREATE INDEX IF NOT EXISTS idx_sessions_country ON player_sessions(country_code);
 
             CREATE TABLE IF NOT EXISTS geo_rules (
                 id TEXT PRIMARY KEY,
