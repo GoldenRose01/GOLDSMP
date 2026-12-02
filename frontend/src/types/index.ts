@@ -401,3 +401,61 @@ export interface SentinelStatus {
   recent_events: SentinelEvent[];
   last_push_status?: string;
 }
+
+export interface RemoteAccessConfig {
+  mode: 'disabled' | 'tunnel' | 'dns' | 'both';
+  tunnel_provider: 'cloudflared_quick' | 'cloudflared_token' | 'custom_relay';
+  tunnel_token: string;
+  custom_relay_cmd: string;
+  tunnel_auto_start: boolean;
+  dns_domain: string;
+  dns_protocol: 'https' | 'http';
+  dns_port: number;
+  ddns_enabled: boolean;
+  ddns_provider: 'cloudflare' | 'duckdns' | 'custom';
+  ddns_token: string;
+  ddns_zone_id: string;
+  ddns_record_name: string;
+  ddns_custom_url: string;
+  ddns_interval_secs: number;
+  trust_proxy_headers: boolean;
+}
+
+export interface RemoteAccessStatus {
+  config: RemoteAccessConfig;
+  tunnel_running: boolean;
+  tunnel_pid?: number;
+  tunnel_public_url?: string;
+  cloudflared_installed: boolean;
+  cloudflared_path?: string;
+  tunnel_logs: string[];
+  public_ip?: string;
+  last_ddns_ip?: string;
+  last_ddns_sync?: string;
+  last_ddns_status: string;
+  effective_public_url?: string;
+  lan_url?: string;
+  panel_port: number;
+}
+
+export interface NotificationEntry {
+  id: string;
+  title: string;
+  body: string;
+  severity: 'info' | 'success' | 'warning' | 'critical';
+  event_type: string;
+  instance_id?: string;
+  instance_name?: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface MobilePushConfig {
+  enabled: boolean;
+  ntfy_enabled: boolean;
+  ntfy_server: string;
+  ntfy_topic: string;
+  ntfy_token: string;
+  notify_events: string[];
+}
+

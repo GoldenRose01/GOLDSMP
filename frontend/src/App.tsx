@@ -17,6 +17,8 @@ import { InstanceDetailPage, InstanceTabId } from './pages/InstanceDetailPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AuditLogPage, SentinelPage, SettingsPage, UsersPage, WebhooksPage } from './pages/OpsPages';
 import { LicenseActivationGate, LicenseAndProducerPage, NodesPage } from './pages/NodesAndLicensePages';
+import { RemoteAndMobilePage } from './pages/RemoteAndMobilePage';
+import { MobileAppView } from './pages/MobileAppView';
 import { formatRamValue, useRamUnit } from './utils/ramUnit';
 import {
   Activity,
@@ -40,6 +42,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  Smartphone,
   Terminal,
   Users,
   Webhook,
@@ -47,7 +50,7 @@ import {
   Zap,
 } from 'lucide-react';
 
-type NavPage = 'instances' | 'nodes' | 'sentinel' | 'analytics' | 'webhooks' | 'users' | 'audit' | 'license' | 'settings';
+type NavPage = 'instances' | 'nodes' | 'sentinel' | 'analytics' | 'remote' | 'webhooks' | 'users' | 'audit' | 'license' | 'settings';
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -61,6 +64,9 @@ export function App() {
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [sentinelStatus, setSentinelStatus] = useState<SentinelStatus | null>(null);
 
+  const [mobileMode, setMobileMode] = useState<boolean>(
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/mobile')
+  );
   const [page, setPage] = useState<NavPage>('instances');
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
   const [instanceTab, setInstanceTab] = useState<InstanceTabId>('status');
@@ -196,6 +202,7 @@ export function App() {
     { id: 'nodes', label: 'Nodi Multi-Server', icon: Network },
     { id: 'sentinel', label: 'Coolify Sentinel', icon: ShieldCheck },
     { id: 'analytics', label: 'Analytics & Geo', icon: BarChart3 },
+    { id: 'remote', label: 'Accesso Remoto & Mobile', icon: Smartphone },
     { id: 'webhooks', label: 'Webhook', icon: Webhook },
     { id: 'users', label: 'Utenti & Ruoli', icon: Users },
     { id: 'audit', label: 'Audit Log', icon: FileClock },
@@ -347,6 +354,22 @@ export function App() {
     );
   }
 
+  if (mobileMode) {
+    return (
+      <>
+        <MobileAppView
+          onExitMobile={() => {
+            window.history.pushState({}, '', '/');
+            setMobileMode(false);
+          }}
+          onLogout={logout}
+          onNotify={notify}
+        />
+        {toast && <div className="toast">{toast}</div>}
+      </>
+    );
+  }
+
   const sentinelDotColor =
     sentinelStatus?.agent_state === 'critical'
       ? 'var(--danger)'
@@ -382,7 +405,7 @@ export function App() {
             <div className="brand-info">
               <span className="brand-name">{settings?.panel_name || 'GOLDSMP'}</span>
               <span className="brand-sub">
-                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '2.0rc_1'} • ADS Rust
+                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '2.0rc_2'} • ADS Rust
               </span>
             </div>
           </div>
@@ -502,7 +525,7 @@ export function App() {
               </div>
 
               <div className="nav-section-label">Gestione & Sentinel</div>
-              {navItems.slice(0, 4).map((item) => {
+              {navItems.slice(0, 5).map((item) => {
                 const Icon = item.icon;
                 const active = page === item.id;
                 return (
@@ -532,7 +555,7 @@ export function App() {
               })}
 
               <div className="nav-section-label">Amministrazione</div>
-              {navItems.slice(4).map((item) => {
+              {navItems.slice(5).map((item) => {
                 const Icon = item.icon;
                 const active = page === item.id;
                 return (
@@ -849,6 +872,14 @@ export function App() {
             />
           ) : page === 'analytics' ? (
             <AnalyticsPage instances={instances} onNotify={notify} />
+          ) : page === 'remote' ? (
+            <RemoteAndMobilePage
+              onNotify={notify}
+              onOpenMobileApp={() => {
+                window.history.pushState({}, '', '/mobile');
+                setMobileMode(true);
+              }}
+            />
           ) : page === 'webhooks' ? (
             <WebhooksPage settings={settings} onNotify={notify} />
           ) : page === 'users' ? (

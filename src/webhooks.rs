@@ -39,6 +39,15 @@ pub fn dispatch_event(
     instance_name: String,
     details: String,
 ) {
+    crate::notifications::emit_from_event(
+        db.clone(),
+        http.clone(),
+        &event,
+        &instance_id,
+        &instance_name,
+        &details,
+    );
+
     tokio::spawn(async move {
         let hooks = list_webhooks(&db);
         for hook in hooks {

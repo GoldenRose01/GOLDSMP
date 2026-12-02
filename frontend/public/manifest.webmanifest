@@ -1,0 +1,19 @@
+{
+  "name": "GOLDSMP Mobile",
+  "short_name": "GOLDSMP",
+  "description": "App Mobile Dedicata GOLDSMP per gestione server e notifiche in tempo reale",
+  "start_url": "/mobile",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#09090d",
+  "theme_color": "#0c0c12",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

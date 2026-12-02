@@ -3,8 +3,10 @@ pub mod auth_routes;
 pub mod file_routes;
 pub mod instance_routes;
 pub mod license_routes;
+pub mod mobile_routes;
 pub mod node_routes;
 pub mod ops_routes;
+pub mod remote_routes;
 
 use crate::state::AppState;
 use axum::{
@@ -284,6 +286,28 @@ pub fn build_router(state: AppState) -> Router {
             "/api/node/instances/:inst_id/:action",
             post(node_routes::agent_instance_action),
         )
+        // Remote Access (Tunnel/Relay & DNS/DDNS)
+        .route("/api/remote/status", get(remote_routes::get_remote_status))
+        .route("/api/remote/config", put(remote_routes::update_remote_config))
+        .route("/api/remote/tunnel/install", post(remote_routes::install_cloudflared))
+        .route("/api/remote/tunnel/start", post(remote_routes::start_tunnel))
+        .route("/api/remote/tunnel/stop", post(remote_routes::stop_tunnel))
+        .route("/api/remote/ddns/sync", post(remote_routes::sync_ddns))
+        // Dedicated Mobile App & Real-Time Notifications
+        .route(
+            "/api/notifications",
+            get(mobile_routes::list_notifications).delete(mobile_routes::clear_notifications),
+        )
+        .route("/api/notifications/stream", get(mobile_routes::stream_notifications))
+        .route("/api/notifications/read-all", post(mobile_routes::mark_all_notifications_read))
+        .route("/api/notifications/:id/read", post(mobile_routes::mark_notification_read))
+        .route("/api/notifications/test", post(mobile_routes::send_test_notification))
+        .route(
+            "/api/mobile/config",
+            get(mobile_routes::get_mobile_config).put(mobile_routes::update_mobile_config),
+        )
+        .route("/api/mobile/summary", get(mobile_routes::get_mobile_summary))
+        .route("/api/mobile/host-installer.sh", get(mobile_routes::download_mobile_host_script))
         // Embedded SPA Frontend (with zero-downtime hot-swap override)
         .fallback(static_handler)
         .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024))

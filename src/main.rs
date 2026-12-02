@@ -12,7 +12,9 @@ mod mc_installer;
 mod models;
 mod modrinth;
 mod nodes;
+mod notifications;
 mod process_manager;
+mod remote_access;
 mod scheduler;
 mod security;
 mod sentinel;
@@ -24,6 +26,7 @@ mod webhooks;
 
 use crate::db::Database;
 use crate::process_manager::ProcessManager;
+use crate::remote_access::RemoteAccessManager;
 use crate::security::SecurityGuard;
 use crate::sentinel::SentinelMonitor;
 use crate::state::AppState;
@@ -68,6 +71,12 @@ async fn main() {
     let pm = Arc::new(ProcessManager::new(db.clone(), data_dir.clone(), http.clone()));
     let updater = Arc::new(AutoUpdater::new(db.clone(), data_dir.clone(), http.clone()));
     let sentinel = Arc::new(SentinelMonitor::new(db.clone(), pm.clone(), http.clone()));
+    let remote_access = Arc::new(RemoteAccessManager::new(
+        db.clone(),
+        data_dir.clone(),
+        http.clone(),
+        port,
+    ));
 
     seed_demo_instance_if_empty(&db, &data_dir);
 
@@ -76,11 +85,12 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(2121);
 
-    // Start background telemetry collector (5s resolution), task scheduler, zero-downtime auto-updater, Coolify Sentinel watchdog, and native FTP server
+    // Start background telemetry collector (5s resolution), task scheduler, zero-downtime auto-updater, Coolify Sentinel watchdog, remote access tunnel/DDNS, and native FTP server
     analytics::spawn_telemetry_collector(db.clone(), pm.clone());
     scheduler::spawn_scheduler(db.clone(), pm.clone(), data_dir.clone(), http.clone());
     updater.spawn_background_loop();
     sentinel.spawn_background_loop();
+    remote_access.clone().spawn_background_loop();
     ftp_server::spawn_ftp_server(db.clone(), pm.clone(), ftp_port);
 
     let state = AppState {
@@ -88,6 +98,7 @@ async fn main() {
         pm,
         updater,
         sentinel,
+        remote_access,
         security: SecurityGuard::new(),
         data_dir,
         jwt_secret,
