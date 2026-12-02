@@ -149,6 +149,12 @@ fn sign_lease(
     hex_encode(&mac.finalize().into_bytes())
 }
 
+pub fn is_license_required() -> bool {
+    std::env::var("GOLDSMP_REQUIRE_LICENSE")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+}
+
 pub fn get_license_status(db: &Database, data_dir: &Path) -> LicenseStatus {
     let current_device = get_device_id(data_dir);
     let server_url = std::env::var("GOLDSMP_LICENSE_SERVER_URL")
@@ -166,6 +172,19 @@ pub fn get_license_status(db: &Database, data_dir: &Path) -> LicenseStatus {
     };
 
     let Some(json_str) = raw else {
+        if !is_license_required() {
+            return LicenseStatus {
+                active: true,
+                tier: "full".into(),
+                max_instances: 0,
+                device_id: current_device,
+                key_masked: Some("TEST-MODE".into()),
+                activated_at: None,
+                reason: None,
+                producer_enabled: is_producer_enabled(),
+                license_server_url: server_url,
+            };
+        }
         return LicenseStatus {
             active: false,
             tier: "none".into(),
