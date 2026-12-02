@@ -134,23 +134,53 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
 
   const selectedArt = selectedTpl ? getGameArt(selectedTpl.id, selectedTpl.category) : null;
 
-  const getBgStyle = (art: ReturnType<typeof getGameArt>, active?: boolean): React.CSSProperties => {
-    const scrim = active
-      ? 'linear-gradient(105deg, rgba(16, 16, 24, 0.94) 0%, rgba(16, 16, 24, 0.78) 58%, rgba(16, 16, 24, 0.45) 100%)'
-      : 'linear-gradient(105deg, rgba(14, 14, 21, 0.95) 0%, rgba(14, 14, 21, 0.84) 58%, rgba(14, 14, 21, 0.56) 100%)';
-    const layers = [scrim];
-    if (art.bgImageUrl) layers.push(`url("${art.bgImageUrl}")`);
-    layers.push(`url("${art.bgSvgDataUri}")`);
-    return {
-      position: 'absolute',
-      inset: 0,
-      backgroundImage: layers.join(', '),
-      backgroundRepeat: 'no-repeat',
-      backgroundPosition: 'center, right center, right center',
-      backgroundSize: 'cover, cover, 220px auto',
-      pointerEvents: 'none',
-    };
-  };
+  const renderBgLayer = (art: ReturnType<typeof getGameArt>, active?: boolean) => (
+    <>
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          backgroundImage: `url("${art.bgSvgDataUri}")`,
+          backgroundRepeat: 'no-repeat',
+          backgroundPosition: 'right center',
+          backgroundSize: '210px auto',
+          opacity: active ? 0.85 : 0.55,
+          pointerEvents: 'none',
+        }}
+      />
+      {art.bgImageUrl && (
+        <img
+          src={art.bgImageUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
+          }}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            objectPosition: 'right center',
+            opacity: active ? 0.36 : 0.24,
+            pointerEvents: 'none',
+          }}
+        />
+      )}
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background: active
+            ? 'linear-gradient(105deg, rgba(16, 16, 24, 0.92) 0%, rgba(16, 16, 24, 0.72) 58%, rgba(16, 16, 24, 0.35) 100%)'
+            : 'linear-gradient(105deg, rgba(14, 14, 21, 0.94) 0%, rgba(14, 14, 21, 0.80) 58%, rgba(14, 14, 21, 0.45) 100%)',
+          pointerEvents: 'none',
+        }}
+      />
+    </>
+  );
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -173,6 +203,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
             padding: '16px 22px',
             flexWrap: 'wrap',
             gap: 12,
+            flexShrink: 0,
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -283,6 +314,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                 gridTemplateColumns: 'repeat(auto-fill, minmax(min(270px, 100%), 1fr))',
                 gap: 12,
                 paddingBottom: 6,
+                flexShrink: 0,
               }}
             >
               {filtered.map((tpl) => {
@@ -312,7 +344,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                       transition: 'transform 0.15s ease, border-color 0.15s ease',
                     }}
                   >
-                    <div style={getBgStyle(art, active)} />
+                    {renderBgLayer(art, active)}
 
                     <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14.5, color: '#fff6dc' }}>
@@ -381,7 +413,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                   flexShrink: 0,
                 }}
               >
-                <div style={getBgStyle(selectedArt, true)} />
+                {renderBgLayer(selectedArt, true)}
                 <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <button
