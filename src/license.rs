@@ -385,7 +385,13 @@ pub async fn activate_license_key(
     }
 
     let (tier, max_instances, activated_at) =
-        if let Ok(server_url) = std::env::var("GOLDSMP_LICENSE_SERVER_URL") {
+        if std::env::var("GOLDSMP_LICENSE_PROVIDER")
+            .map(|v| v.eq_ignore_ascii_case("lemonsqueezy"))
+            .unwrap_or(false)
+            || !key.starts_with("GSMP-")
+        {
+            activate_via_lemonsqueezy(http, &key, &device_id).await?
+        } else if let Ok(server_url) = std::env::var("GOLDSMP_LICENSE_SERVER_URL") {
             let url = format!(
                 "{}/api/producer/activate",
                 server_url.trim().trim_end_matches('/')
@@ -441,7 +447,7 @@ pub async fn activate_license_key(
                 // Verify offline HMAC-signed key format: GSMP-<TIER>-<HEX1>-<HEX2>-<SIG>
                 let parts: Vec<&str> = key.split('-').collect();
                 if parts.len() != 5 || parts[0] != "GSMP" {
-                    return Err("Formato chiave non valido (es. GSMP-BASIC-XXXX-XXXX-XXXX)".into());
+                    return Err("Formato chiave non valido".into());
                 }
                 let tier_str = match parts[1] {
                     "BASIC" => "basic",
@@ -483,4 +489,73 @@ pub async fn activate_license_key(
     }
 
     Ok(get_license_status(db, data_dir))
+}
+
+async fn activate_via_lemonsqueezy(
+    http: &reqwest::Client,
+    key: &str,
+    device_id: &str,
+) -> Result<(String, usize, String), String> {
+    let resp = http
+        .post("https://api.lemonsqueezy.com/v1/licenses/activate")
+        .header("Accept", "application/json")
+        .form(&[("license_key", key), ("instance_name", device_id)])
+        .send()
+        .await
+        .map_err(|e| format!("Impossibile contattare LemonSqueezy: {}", e))?;
+
+    let val: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Risposta LemonSqueezy non valida: {}", e))?;
+
+    let activated = val.get("activated").and_then(|v| v.as_bool()).unwrap_or(false);
+    if !activated {
+        let err_msg = val
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Chiave LemonSqueezy non valida o limite attivazioni raggiunto");
+        return Err(err_msg.to_string());
+    }
+
+    if let Ok(expected_store) = std::env::var("GOLDSMP_LEMON_STORE_ID") {
+        let store_id = val
+            .pointer("/meta/store_id")
+            .and_then(|v| v.as_u64())
+            .map(|n| n.to_string())
+            .unwrap_or_default();
+        if !expected_store.trim().is_empty() && store_id != expected_store.trim() {
+            return Err("Questa chiave non appartiene allo store GOLDSMP ufficiale".into());
+        }
+    }
+
+    let variant_id = val
+        .pointer("/meta/variant_id")
+        .and_then(|v| v.as_u64())
+        .map(|n| n.to_string())
+        .unwrap_or_default();
+    let variant_name = val
+        .pointer("/meta/variant_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let product_name = val
+        .pointer("/meta/product_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_lowercase();
+
+    let is_basic = std::env::var("GOLDSMP_LEMON_BASIC_VARIANT_ID")
+        .map(|v| !v.trim().is_empty() && v.trim() == variant_id)
+        .unwrap_or(false)
+        || variant_name.contains("basic")
+        || product_name.contains("basic");
+
+    let (tier, max_inst) = if is_basic {
+        ("basic".to_string(), 4usize)
+    } else {
+        ("full".to_string(), 0usize)
+    };
+
+    Ok((tier, max_inst, Utc::now().to_rfc3339()))
 }
