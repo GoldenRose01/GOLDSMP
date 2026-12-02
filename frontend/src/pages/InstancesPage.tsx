@@ -453,16 +453,21 @@ export const InstancesPage: React.FC<InstancesPageProps> = ({
                 position: 'relative',
               }}
             >
-              {/* Transparent Game Artwork Watermark inside Instance Card */}
+              {/* Game Artwork Background inside Instance Card */}
               <div
                 style={{
                   position: 'absolute',
                   inset: 0,
-                  backgroundImage: `url("${art.bgSvgDataUri}")`,
+                  backgroundImage: [
+                    isRunning
+                      ? 'linear-gradient(105deg, rgba(16, 16, 24, 0.92) 0%, rgba(16, 16, 24, 0.76) 58%, rgba(16, 16, 24, 0.42) 100%)'
+                      : 'linear-gradient(105deg, rgba(14, 14, 21, 0.95) 0%, rgba(14, 14, 21, 0.86) 58%, rgba(14, 14, 21, 0.62) 100%)',
+                    ...(art.bgImageUrl ? [`url("${art.bgImageUrl}")`] : []),
+                    `url("${art.bgSvgDataUri}")`,
+                  ].join(', '),
                   backgroundRepeat: 'no-repeat',
-                  backgroundPosition: 'right -12px center',
-                  backgroundSize: '230px auto',
-                  opacity: isRunning ? 0.72 : 0.44,
+                  backgroundPosition: 'center, right center, right center',
+                  backgroundSize: 'cover, cover, 220px auto',
                   pointerEvents: 'none',
                   transition: 'opacity 0.25s ease',
                 }}

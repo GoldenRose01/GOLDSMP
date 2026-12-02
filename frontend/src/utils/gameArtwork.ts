@@ -3,6 +3,7 @@ export interface GameArtSpec {
   badge: string;
   accent: string;
   secondary: string;
+  bgImageUrl?: string;
   bgSvgDataUri: string;
 }
 
@@ -10,172 +11,123 @@ function encodeSvg(svg: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg.trim())}`;
 }
 
+function steamHeader(storeAppId: number): string {
+  return `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${storeAppId}/header.jpg`;
+}
+
+const STEAM_GAME_IMAGES: Array<{ match: string; appId: number; title: string; badge: string; accent: string }> = [
+  { match: 'palworld', appId: 1623730, title: 'Palworld Dedicated', badge: 'STEAMCMD • 2394010', accent: '#38bdf8' },
+  { match: 'valheim', appId: 892970, title: 'Valheim Dedicated', badge: 'VIKING REALM • 896660', accent: '#f97316' },
+  { match: 'cs2', appId: 730, title: 'Counter-Strike 2', badge: 'SOURCE 2 • TICK 128', accent: '#f59e0b' },
+  { match: 'cs-16', appId: 10, title: 'Counter-Strike 1.6', badge: 'HLDS • APPID 90', accent: '#f59e0b' },
+  { match: 'steam-rust', appId: 252490, title: 'Rust Survival', badge: 'OXIDE / UMOD • 258550', accent: '#ea580c' },
+  { match: 'terraria', appId: 105600, title: 'Terraria / tModLoader', badge: 'TMODLOADER • 1281930', accent: '#22c55e' },
+  { match: 'abiotic-factor', appId: 427410, title: 'Abiotic Factor', badge: 'STEAMCMD • 2857200', accent: '#38bdf8' },
+  { match: 'american-truck', appId: 270880, title: 'American Truck Simulator', badge: 'CONVOY • 2239530', accent: '#f59e0b' },
+  { match: 'euro-truck', appId: 227300, title: 'Euro Truck Simulator 2', badge: 'CONVOY • 1948160', accent: '#38bdf8' },
+  { match: 'ark-survival-ascended', appId: 2399830, title: 'ARK: Survival Ascended', badge: 'UE5 • 2430930', accent: '#38bdf8' },
+  { match: 'ark-survival-evolved', appId: 346110, title: 'ARK: Survival Evolved', badge: 'STEAMCMD • 376030', accent: '#22c55e' },
+  { match: 'arma-3', appId: 107410, title: 'Arma 3', badge: 'TACTICAL • 233780', accent: '#84cc16' },
+  { match: 'arma-reforger', appId: 1874880, title: 'Arma Reforger', badge: 'ENFUSION • 1874900', accent: '#84cc16' },
+  { match: 'assetto-corsa-comp', appId: 805550, title: 'Assetto Corsa Competizione', badge: 'GT3/GT4 • 1430110', accent: '#ef4444' },
+  { match: 'assetto-corsa', appId: 244210, title: 'Assetto Corsa', badge: 'SIM RACING • 302550', accent: '#ef4444' },
+  { match: 'cod4', appId: 7940, title: 'Call of Duty 4: MW', badge: 'COD4X • 28960', accent: '#22c55e' },
+  { match: 'cod-bo2', appId: 202970, title: 'CoD: Black Ops II', badge: 'PLUTONIUM • 4976', accent: '#f97316' },
+  { match: 'conan-exiles', appId: 440900, title: 'Conan Exiles Enhanced', badge: 'STEAMCMD • 443030', accent: '#f59e0b' },
+  { match: 'core-keeper', appId: 1621690, title: 'Core Keeper', badge: 'SANDBOX • 1963720', accent: '#38bdf8' },
+  { match: 'dayz', appId: 221100, title: 'DayZ (Stable)', badge: 'SURVIVAL • 223350', accent: '#ef4444' },
+  { match: 'dont-starve', appId: 322330, title: "Don't Starve Together", badge: 'KLEI • 343050', accent: '#f59e0b' },
+  { match: 'eco', appId: 382310, title: 'Eco', badge: 'CIVILIZATION • 739590', accent: '#22c55e' },
+  { match: 'empyrion', appId: 383120, title: 'Empyrion Galactic Survival', badge: 'SCI-FI • 530870', accent: '#38bdf8' },
+  { match: 'enshrouded', appId: 1203620, title: 'Enshrouded', badge: 'SURVIVAL RPG • 2278520', accent: '#f97316' },
+  { match: 'factorio', appId: 427520, title: 'Factorio', badge: 'FACTORY • 427520', accent: '#f59e0b' },
+  { match: 'farming-sim-25', appId: 2300320, title: 'Farming Simulator 25', badge: 'DEDICATED • 8080', accent: '#22c55e' },
+  { match: 'farming-sim-22', appId: 1248130, title: 'Farming Simulator 22', badge: 'DEDICATED • 8080', accent: '#22c55e' },
+  { match: 'fivem', appId: 271590, title: 'FiveM - GTA V Server', badge: 'FXSERVER • 30120', accent: '#f97316' },
+  { match: 'foundry', appId: 983870, title: 'FOUNDRY', badge: 'FACTORY • 2915550', accent: '#f59e0b' },
+  { match: 'garrys-mod', appId: 4000, title: "Garry's Mod (64 Bit)", badge: 'SOURCE • 4020', accent: '#38bdf8' },
+  { match: 'ground-branch', appId: 16900, title: 'Ground Branch', badge: 'TACTICAL • 476400', accent: '#f59e0b' },
+  { match: 'half-life-2', appId: 320, title: 'Half-Life 2: Deathmatch', badge: 'SOURCE • 232370', accent: '#f97316' },
+  { match: 'holdfast', appId: 589290, title: 'Holdfast: Nations At War', badge: 'STEAMCMD • 1244320', accent: '#f5b932' },
+  { match: 'humanitz', appId: 2728330, title: 'HumanitZ', badge: 'SURVIVAL • 2728330', accent: '#ef4444' },
+  { match: 'icarus', appId: 1149460, title: 'Icarus', badge: 'SURVIVAL • 2089300', accent: '#38bdf8' },
+  { match: 'insurgency-sandstorm', appId: 581320, title: 'Insurgency: Sandstorm', badge: 'TACTICAL • 581330', accent: '#f59e0b' },
+  { match: 'killing-floor-2', appId: 232090, title: 'Killing Floor 2', badge: 'CO-OP • 232130', accent: '#ef4444' },
+  { match: 'kissmp', appId: 284160, title: 'KissMP (BeamNG.drive)', badge: 'BEAMNG • 3698', accent: '#f97316' },
+  { match: 'left-4-dead-2', appId: 550, title: 'Left 4 Dead 2', badge: 'SOURCE • 222860', accent: '#22c55e' },
+  { match: 'longvinter', appId: 1635450, title: 'Longvinter', badge: 'SANDBOX • 1639880', accent: '#38bdf8' },
+  { match: 'mindustry', appId: 1127400, title: 'Mindustry', badge: 'FACTORY TD • 6567', accent: '#f5b932' },
+  { match: 'mordhau', appId: 629760, title: 'Mordhau', badge: 'MEDIEVAL • 629800', accent: '#ef4444' },
+  { match: 'bannerlord', appId: 261550, title: 'Mount & Blade II: Bannerlord', badge: 'MEDIEVAL • 1863440', accent: '#f5b932' },
+  { match: 'mta-sa', appId: 12120, title: 'Multi Theft Auto: SA', badge: 'MTA:SA • 22003', accent: '#f59e0b' },
+];
+
 export function getGameArt(templateId: string, category?: string): GameArtSpec {
   const id = (templateId || '').toLowerCase();
 
   // 1. Horizon MC (Rust 26.3)
   if (id.includes('horizon') || category === 'horizon') {
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320">
-        <defs>
-          <linearGradient id="hzG" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#f5b932" stop-opacity="0.55"/>
-            <stop offset="50%" stop-color="#ea580c" stop-opacity="0.35"/>
-            <stop offset="100%" stop-color="#0d0d12" stop-opacity="0.05"/>
-          </linearGradient>
-        </defs>
-        <circle cx="465" cy="115" r="78" fill="url(#hzG)"/>
-        <circle cx="465" cy="115" r="98" fill="none" stroke="#f5b932" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="10 6"/>
-        <!-- Isometric Voxel Terrain Horizon -->
-        <polygon points="360,210 430,175 500,210 430,245" fill="#f5b932" fill-opacity="0.32" stroke="#ffd466" stroke-opacity="0.5" stroke-width="2"/>
-        <polygon points="360,210 430,245 430,305 360,270" fill="#b87c10" fill-opacity="0.35"/>
-        <polygon points="500,210 430,245 430,305 500,270" fill="#78350f" fill-opacity="0.4"/>
-        <polygon points="450,155 505,128 560,155 505,182" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-opacity="0.5" stroke-width="1.5"/>
-        <polygon points="280,245 340,215 400,245 340,275" fill="#f59e0b" fill-opacity="0.22" stroke="#f5b932" stroke-opacity="0.35" stroke-width="1.5"/>
-      </svg>
-    `;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320"><circle cx="465" cy="115" r="78" fill="#f5b932" fill-opacity="0.22"/></svg>`;
     return {
       title: 'Horizon MC (Rust 26.3)',
       badge: 'RUST NATIVE ENGINE',
       accent: '#f5b932',
       secondary: '#ea580c',
+      bgImageUrl: 'https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Vanilla_bundle_2.png',
       bgSvgDataUri: encodeSvg(svg),
     };
   }
 
-  // 2. Minecraft Java / Bedrock
-  if (id.includes('minecraft') || category === 'minecraft') {
+  // 2. Minecraft Java / Bedrock / Proxies / Luanti
+  if (id.includes('minecraft') || id.includes('geyser') || id.includes('minekube') || id.includes('luanti') || category === 'minecraft') {
     const isBedrock = id.includes('bedrock');
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320">
-        <!-- Isometric Grass Block & Pickaxe silhouette -->
-        <polygon points="430,85 520,130 430,175 340,130" fill="#22c55e" fill-opacity="0.38" stroke="#4ade80" stroke-opacity="0.55" stroke-width="2"/>
-        <polygon points="340,130 430,175 430,275 340,230" fill="#854d0e" fill-opacity="0.36" stroke="#a16207" stroke-opacity="0.4" stroke-width="1.5"/>
-        <polygon points="520,130 430,175 430,275 520,230" fill="#713f12" fill-opacity="0.42" stroke="#a16207" stroke-opacity="0.4" stroke-width="1.5"/>
-        <polygon points="340,130 430,175 430,198 340,153" fill="#16a34a" fill-opacity="0.35"/>
-        <polygon points="520,130 430,175 430,198 520,153" fill="#15803d" fill-opacity="0.35"/>
-        <rect x="260" y="65" width="38" height="38" rx="4" fill="#38bdf8" fill-opacity="0.2" stroke="#38bdf8" stroke-opacity="0.4"/>
-      </svg>
-    `;
+    const isProxy = id.includes('bungee') || id.includes('geyser') || id.includes('minekube');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320"><rect x="380" y="90" width="120" height="120" rx="14" fill="#22c55e" fill-opacity="0.2"/></svg>`;
     return {
-      title: isBedrock ? 'Minecraft Bedrock' : 'Minecraft Java',
-      badge: isBedrock ? 'BEDROCK UDP' : 'PAPER / FABRIC / MODS',
+      title: isBedrock ? 'Minecraft Bedrock' : isProxy ? 'Minecraft Proxy / Bridge' : id.includes('luanti') ? 'Luanti (Minetest)' : 'Minecraft Java',
+      badge: isBedrock ? 'BEDROCK UDP' : isProxy ? 'NETWORK PROXY' : 'PAPER / FABRIC / MODS',
       accent: '#22c55e',
       secondary: '#eab308',
+      bgImageUrl: 'https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Vanilla_bundle_2.png',
       bgSvgDataUri: encodeSvg(svg),
     };
   }
 
-  // 3. Palworld
-  if (id.includes('palworld')) {
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320">
-        <!-- Pal Sphere Artwork -->
-        <circle cx="450" cy="160" r="96" fill="#0ea5e9" fill-opacity="0.22" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="3"/>
-        <path d="M 354 160 L 546 160" stroke="#f5b932" stroke-opacity="0.6" stroke-width="6"/>
-        <circle cx="450" cy="160" r="28" fill="#160f02" stroke="#ffd466" stroke-opacity="0.8" stroke-width="4"/>
-        <circle cx="450" cy="160" r="13" fill="#38bdf8" fill-opacity="0.7"/>
-      </svg>
-    `;
+  // 3. Hytale
+  if (id.includes('hytale')) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320"><circle cx="450" cy="160" r="90" fill="#38bdf8" fill-opacity="0.2"/></svg>`;
     return {
-      title: 'Palworld Dedicated',
-      badge: 'STEAMCMD • 2394010',
+      title: 'Hytale Dedicated',
+      badge: 'HYTALE SERVER',
       accent: '#38bdf8',
       secondary: '#f5b932',
+      bgImageUrl: 'https://img.youtube.com/vi/o77MzDQT1cg/maxresdefault.jpg',
       bgSvgDataUri: encodeSvg(svg),
     };
   }
 
-  // 4. Valheim
-  if (id.includes('valheim')) {
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320">
-        <!-- Viking Runic Shield & Longship Crest -->
-        <circle cx="455" cy="160" r="92" fill="#dc2626" fill-opacity="0.22" stroke="#f5b932" stroke-opacity="0.5" stroke-width="4"/>
-        <circle cx="455" cy="160" r="72" fill="none" stroke="#f87171" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="12 6"/>
-        <path d="M 455 68 L 455 252 M 363 160 L 547 160" stroke="#f5b932" stroke-opacity="0.45" stroke-width="4"/>
-        <circle cx="455" cy="160" r="22" fill="#f5b932" fill-opacity="0.45"/>
-      </svg>
-    `;
-    return {
-      title: 'Valheim Dedicated',
-      badge: 'VIKING REALM • 896660',
-      accent: '#f97316',
-      secondary: '#dc2626',
-      bgSvgDataUri: encodeSvg(svg),
-    };
+  // 4. SteamCMD & Dedicated Game Catalog
+  for (const entry of STEAM_GAME_IMAGES) {
+    if (id.includes(entry.match)) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320"><circle cx="455" cy="160" r="85" fill="${entry.accent}" fill-opacity="0.18"/></svg>`;
+      return {
+        title: entry.title,
+        badge: entry.badge,
+        accent: entry.accent,
+        secondary: '#f5b932',
+        bgImageUrl: steamHeader(entry.appId),
+        bgSvgDataUri: encodeSvg(svg),
+      };
+    }
   }
 
-  // 5. Counter-Strike 2 (CS2)
-  if (id.includes('cs2')) {
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320">
-        <!-- Tactical Reticle & Radar Sweep -->
-        <circle cx="455" cy="160" r="90" fill="#f59e0b" fill-opacity="0.16" stroke="#f5b932" stroke-opacity="0.55" stroke-width="2.5"/>
-        <circle cx="455" cy="160" r="52" fill="none" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="2"/>
-        <path d="M 455 48 L 455 125 M 455 195 L 455 272 M 343 160 L 420 160 M 490 160 L 567 160" stroke="#ffd466" stroke-opacity="0.65" stroke-width="3"/>
-        <circle cx="455" cy="160" r="6" fill="#ef4444" fill-opacity="0.85"/>
-      </svg>
-    `;
-    return {
-      title: 'Counter-Strike 2',
-      badge: 'SOURCE 2 • TICK 128',
-      accent: '#f59e0b',
-      secondary: '#38bdf8',
-      bgSvgDataUri: encodeSvg(svg),
-    };
-  }
-
-  // 6. Rust Survival
-  if (id.includes('steam-rust')) {
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320">
-        <!-- Hazard Bio-Gear Artwork -->
-        <circle cx="455" cy="160" r="88" fill="#ea580c" fill-opacity="0.24" stroke="#f97316" stroke-opacity="0.55" stroke-width="8" stroke-dasharray="22 12"/>
-        <circle cx="455" cy="160" r="45" fill="#7c2d12" fill-opacity="0.4" stroke="#f5b932" stroke-opacity="0.5" stroke-width="3"/>
-        <polygon points="455,115 495,185 415,185" fill="none" stroke="#ffd466" stroke-opacity="0.6" stroke-width="3"/>
-      </svg>
-    `;
-    return {
-      title: 'Rust Survival',
-      badge: 'OXIDE / UMOD • 258550',
-      accent: '#ea580c',
-      secondary: '#f5b932',
-      bgSvgDataUri: encodeSvg(svg),
-    };
-  }
-
-  // 7. Terraria / tModLoader
-  if (id.includes('terraria')) {
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320">
-        <!-- Pixel Tree & Crystal Star -->
-        <polygon points="455,60 480,115 540,122 495,162 508,220 455,190 402,220 415,162 370,122 430,115" fill="#a855f7" fill-opacity="0.26" stroke="#f5b932" stroke-opacity="0.55" stroke-width="2.5"/>
-        <circle cx="455" cy="145" r="24" fill="#22c55e" fill-opacity="0.4"/>
-      </svg>
-    `;
-    return {
-      title: 'Terraria / tModLoader',
-      badge: 'TMODLOADER • 1281930',
-      accent: '#22c55e',
-      secondary: '#f5b932',
-      bgSvgDataUri: encodeSvg(svg),
-    };
-  }
-
-  // 8. GitHub Web Service / Auto-Deployer
+  // 5. GitHub Web Service / Auto-Deployer
   if (id.includes('github') || id.includes('webservice') || category === 'webservice') {
     const svg = `
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320">
-        <!-- Git Branch Nodes + Web Globe Artwork -->
-        <circle cx="465" cy="155" r="86" fill="#38bdf8" fill-opacity="0.14" stroke="#f5b932" stroke-opacity="0.5" stroke-width="2.5"/>
-        <ellipse cx="465" cy="155" rx="44" ry="86" fill="none" stroke="#38bdf8" stroke-opacity="0.4" stroke-width="2"/>
-        <line x1="379" y1="155" x2="551" y2="155" stroke="#38bdf8" stroke-opacity="0.4" stroke-width="2"/>
-        <!-- Git Branch Graph -->
-        <path d="M 320 220 L 320 105 M 320 175 C 320 140 365 140 365 110" fill="none" stroke="#ffd466" stroke-opacity="0.85" stroke-width="4" stroke-linecap="round"/>
-        <circle cx="320" cy="220" r="8" fill="#f5b932"/>
-        <circle cx="320" cy="105" r="8" fill="#f5b932"/>
-        <circle cx="365" cy="110" r="8" fill="#38bdf8"/>
+        <circle cx="465" cy="155" r="86" fill="#38bdf8" fill-opacity="0.14" stroke="#f5b932" stroke-opacity="0.45" stroke-width="2.5"/>
+        <ellipse cx="465" cy="155" rx="44" ry="86" fill="none" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="2"/>
+        <line x1="379" y1="155" x2="551" y2="155" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="2"/>
       </svg>
     `;
     return {
@@ -187,16 +139,37 @@ export function getGameArt(templateId: string, category?: string): GameArtSpec {
     };
   }
 
-  // 9. Node.js / Python / Native Custom
+  // 6. Runtimes, Databases & Generic Native
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320">
-      <polygon points="455,62 538,110 538,206 455,254 372,206 372,110" fill="#38bdf8" fill-opacity="0.18" stroke="#f5b932" stroke-opacity="0.5" stroke-width="3"/>
-      <circle cx="455" cy="158" r="38" fill="none" stroke="#38bdf8" stroke-opacity="0.5" stroke-width="2.5" stroke-dasharray="8 5"/>
-      <path d="M 435 145 L 420 158 L 435 171 M 475 145 L 490 158 L 475 171 M 462 140 L 448 176" stroke="#ffd466" stroke-opacity="0.75" stroke-width="3" stroke-linecap="round"/>
+      <polygon points="455,62 538,110 538,206 455,254 372,206 372,110" fill="#38bdf8" fill-opacity="0.16" stroke="#f5b932" stroke-opacity="0.45" stroke-width="2.5"/>
+      <circle cx="455" cy="158" r="38" fill="none" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="2"/>
     </svg>
   `;
+  const title = id.includes('python')
+    ? 'Python 3 Service'
+    : id.includes('node')
+    ? 'Node.js Runtime'
+    : id.includes('bun')
+    ? 'Bun Runtime'
+    : id.includes('deno')
+    ? 'Deno Runtime'
+    : id.includes('go')
+    ? 'Go Binary'
+    : id.includes('java')
+    ? 'Java App'
+    : id.includes('dotnet')
+    ? '.NET Runtime'
+    : id.includes('mariadb')
+    ? 'MariaDB'
+    : id.includes('mongo')
+    ? 'MongoDB'
+    : id.includes('code-server')
+    ? 'VS Code Web'
+    : 'Native Binary';
+
   return {
-    title: id.includes('python') ? 'Python 3 Service' : id.includes('node') ? 'Node.js Runtime' : 'Native Binary',
+    title,
     badge: 'NATIVE PROCESS',
     accent: '#38bdf8',
     secondary: '#f5b932',

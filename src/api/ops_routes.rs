@@ -1052,6 +1052,10 @@ pub struct UpdateGDriveConfigReq {
     pub redirect_uri: String,
     pub server_folder_name: String,
     pub max_backups_per_instance: usize,
+    #[serde(default)]
+    pub external_backup_dir: Option<String>,
+    #[serde(default)]
+    pub direct_token: Option<String>,
 }
 
 pub async fn gdrive_update_config(
@@ -1059,6 +1063,13 @@ pub async fn gdrive_update_config(
     auth: AuthUser,
     Json(req): Json<UpdateGDriveConfigReq>,
 ) -> Result<Json<crate::gdrive_backup::GDrivePublicStatus>, (StatusCode, String)> {
+    if auth.0.role != "admin" {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Solo il Superadmin può configurare lo Storage Backup del pannello".into(),
+        ));
+    }
+
     let mut cfg = crate::gdrive_backup::load_config(&state.db);
     cfg.enabled = req.enabled;
     cfg.client_id = req.client_id.trim().to_string();
@@ -1074,15 +1085,29 @@ pub async fn gdrive_update_config(
         req.server_folder_name.trim().to_string()
     };
     cfg.max_backups_per_instance = req.max_backups_per_instance.max(1);
+    if let Some(ext) = req.external_backup_dir {
+        cfg.external_backup_dir = ext.trim().to_string();
+    }
 
     crate::gdrive_backup::save_config(&state.db, &cfg)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    if let Some(tok) = req.direct_token {
+        if !tok.trim().is_empty() {
+            cfg = crate::gdrive_backup::connect_via_direct_token(&state.db, &state.http, tok.trim())
+                .await
+                .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+        }
+    }
 
     state.db.log_audit(
         &auth.0.username,
         "GDRIVE_CONFIG_UPDATE",
         &cfg.server_folder_name,
-        &format!("Retention max {} backup/istanza", cfg.max_backups_per_instance),
+        &format!(
+            "Retention max {} backup/istanza | ext={}",
+            cfg.max_backups_per_instance, cfg.external_backup_dir
+        ),
         "local",
     );
     Ok(Json(cfg.into()))
@@ -1100,6 +1125,13 @@ pub async fn gdrive_import_client_json(
     auth: AuthUser,
     Json(req): Json<ImportOAuthClientJsonReq>,
 ) -> Result<Json<crate::gdrive_backup::GDrivePublicStatus>, (StatusCode, String)> {
+    if auth.0.role != "admin" {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Solo il Superadmin può importare le credenziali Drive".into(),
+        ));
+    }
+
     let val: serde_json::Value = serde_json::from_str(&req.raw_json)
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("JSON non valido: {}", e)))?;
     let node = val
@@ -1148,7 +1180,7 @@ pub async fn gdrive_import_client_json(
         &auth.0.username,
         "GDRIVE_OAUTH_IMPORT",
         &cfg.client_id,
-        "Client OAuth Google importato e salvato nelle condizioni di installazione",
+        "Client OAuth Google importato dal Superadmin",
         "local",
     );
 
@@ -1157,8 +1189,14 @@ pub async fn gdrive_import_client_json(
 
 pub async fn gdrive_auth_url(
     State(state): State<AppState>,
-    _auth: AuthUser,
+    auth: AuthUser,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if auth.0.role != "admin" {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Solo il Superadmin può collegare il Drive del pannello".into(),
+        ));
+    }
     let cfg = crate::gdrive_backup::load_config(&state.db);
     let url = crate::gdrive_backup::build_oauth_url(&cfg)
         .unwrap_or_else(|_| "/api/gdrive/login".to_string());
@@ -1324,6 +1362,12 @@ pub async fn gdrive_disconnect(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<crate::gdrive_backup::GDrivePublicStatus>, (StatusCode, String)> {
+    if auth.0.role != "admin" {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Solo il Superadmin può scollegare il Drive del pannello".into(),
+        ));
+    }
     let mut cfg = crate::gdrive_backup::load_config(&state.db);
     cfg.connected = false;
     cfg.connected_email = None;

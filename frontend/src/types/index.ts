@@ -291,6 +291,7 @@ export interface GDrivePublicStatus {
   connected_email?: string;
   auth_mode?: string;
   cli_available?: boolean;
+  external_backup_dir?: string;
 }
 
 export interface McLoaderStatus {

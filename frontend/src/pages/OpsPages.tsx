@@ -865,6 +865,8 @@ export const SettingsPage: React.FC<{
   const [gdFolder, setGdFolder] = useState('GOLDSMP-Server');
   const [gdMaxBackups, setGdMaxBackups] = useState(5);
   const [gdEnabled, setGdEnabled] = useState(true);
+  const [gdExternalDir, setGdExternalDir] = useState('');
+  const [gdDirectToken, setGdDirectToken] = useState('');
 
   useEffect(() => {
     if (settings) setForm(settings);
@@ -879,6 +881,7 @@ export const SettingsPage: React.FC<{
       setGdFolder(g.server_folder_name || 'GOLDSMP-Server');
       setGdMaxBackups(g.max_backups_per_instance || 5);
       setGdEnabled(g.enabled ?? true);
+      setGdExternalDir(g.external_backup_dir || '');
     } catch {}
   };
 
@@ -916,8 +919,14 @@ export const SettingsPage: React.FC<{
         redirect_uri: gdRedirectUri,
         server_folder_name: gdFolder,
         max_backups_per_instance: Number(gdMaxBackups) || 5,
+        external_backup_dir: gdExternalDir,
+        direct_token: gdDirectToken.trim() || undefined,
       }),
     }).catch(() => null);
+    if (gUpdated) {
+      setGdStatus(gUpdated);
+      setGdDirectToken('');
+    }
     if (gUpdated) {
       setGdStatus(gUpdated);
       setGdClientSecret('');
@@ -1001,7 +1010,7 @@ export const SettingsPage: React.FC<{
       <div className="card">
         <div className="card-header" style={{ flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span className="card-title">Client OAuth (Condizioni di Installazione & Google Cloud Backup)</span>
+            <span className="card-title">Storage Backup del Proprietario (Superadmin — Google Drive &amp; Drive Non-S3)</span>
             <span
               className={`status-badge ${
                 gdStatus?.connected
@@ -1013,10 +1022,10 @@ export const SettingsPage: React.FC<{
             >
               <span className="status-dot" />
               {gdStatus?.connected
-                ? `Connesso (${gdStatus.connected_email || gdStatus.auth_mode || 'Attivo'})`
+                ? `Collegato (${gdStatus.connected_email || gdStatus.auth_mode || 'Attivo'})`
                 : gdClientId
-                ? 'Client OAuth Preconfigurato'
-                : 'In attesa di Client OAuth'}
+                ? 'Credenziali OAuth Pronte'
+                : 'Non Collegato'}
             </span>
           </div>
 
@@ -1027,7 +1036,7 @@ export const SettingsPage: React.FC<{
               style={{ cursor: 'pointer' }}
               title="Carica il file client_secret.json / oauth_client.json di Google Cloud e salvalo nelle condizioni di installazione"
             >
-              Importa client_secret.json (Installazione)
+              Importa client_secret.json
             </label>
             <input
               id="input-import-oauth-json-settings"
@@ -1054,20 +1063,45 @@ export const SettingsPage: React.FC<{
                 }, 1200);
               }}
             >
-              Apri Portale Login & Scelta Account OAuth
+              Collega Drive del Proprietario
             </button>
           </div>
         </div>
 
         <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 12 }}>
-          Il client OAuth viene caricato automaticamente all&apos;installazione da{' '}
-          <code style={{ color: 'var(--accent-hover)' }}>goldsmp-data/oauth_client.json</code> o dalle variabili{' '}
-          <code style={{ color: 'var(--accent-hover)' }}>GOLDSMP_OAUTH_CLIENT_ID</code> /{' '}
-          <code style={{ color: 'var(--accent-hover)' }}>GOLDSMP_OAUTH_CLIENT_SECRET</code>. Puoi anche importare il JSON di Google Cloud qui sotto per renderlo persistente.
+          Solo il <strong>Superadmin</strong> può collegare lo storage di backup del pannello (nessun login Google per gli utenti). Puoi usare un <strong>Drive Esterno Non-S3</strong> (NAS, rclone mount, WebDAV, USB) oppure <strong>Google Drive</strong> via Token / OAuth2.
         </p>
 
+        <div className="grid-2" style={{ marginBottom: 14 }}>
+          <div className="field">
+            <label htmlFor="input-gd-external-dir">Drive Esterno / Cartella Montata (Non-S3: NAS, rclone, WebDAV, USB)</label>
+            <input
+              id="input-gd-external-dir"
+              value={gdExternalDir}
+              onChange={(e) => setGdExternalDir(e.target.value)}
+              placeholder="Es. /mnt/backup-drive oppure /media/nas/goldsmp"
+            />
+            <span className="field-hint">
+              Se impostato, ogni backup viene copiato automaticamente in questa cartella con retention automatica (senza S3 né OAuth).
+            </span>
+          </div>
+          <div className="field">
+            <label htmlFor="input-gd-direct-token">Token Diretto Google Drive (Opzionale — senza Web OAuth)</label>
+            <input
+              id="input-gd-direct-token"
+              type="password"
+              value={gdDirectToken}
+              onChange={(e) => setGdDirectToken(e.target.value)}
+              placeholder="Incolla Access Token Google (ya29....) e premi Salva Tutto"
+            />
+            <span className="field-hint">
+              Alternativa rapida da OAuth Playground senza dover configurare Redirect URI su Google Cloud.
+            </span>
+          </div>
+        </div>
+
         <div className="api-links-bar">
-          <span className="api-links-label">Richiedi API Google Drive:</span>
+          <span className="api-links-label">Link Diretti Google Drive:</span>
           <a
             href="https://console.cloud.google.com/apis/library/drive.googleapis.com"
             target="_blank"
@@ -1125,18 +1159,30 @@ export const SettingsPage: React.FC<{
             />
           </div>
           <div className="field">
-            <label htmlFor="input-gd-redirect-uri">OAuth2 Redirect URI</label>
-            <input
-              id="input-gd-redirect-uri"
-              value={gdRedirectUri}
-              onChange={(e) => setGdRedirectUri(e.target.value)}
-            />
+            <label htmlFor="input-gd-redirect-uri">OAuth2 Redirect URI (da copiare in Google Cloud)</label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                id="input-gd-redirect-uri"
+                value={gdRedirectUri}
+                onChange={(e) => setGdRedirectUri(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  navigator.clipboard?.writeText(gdRedirectUri);
+                  onNotify('Redirect URI copiato negli appunti!');
+                }}
+              >
+                Copia
+              </button>
+            </div>
           </div>
         </div>
 
         <div className="grid-3">
           <div className="field">
-            <label htmlFor="input-gd-folder">Cartella Root Backup su Google Drive</label>
+            <label htmlFor="input-gd-folder">Cartella Root Backup su Drive</label>
             <input
               id="input-gd-folder"
               value={gdFolder}
@@ -1163,7 +1209,7 @@ export const SettingsPage: React.FC<{
                 checked={gdEnabled}
                 onChange={(e) => setGdEnabled(e.target.checked)}
               />
-              Sincronizza automaticamente ogni backup su Google Drive
+              Sincronizza automaticamente ogni backup sullo Storage del Proprietario
             </label>
           </div>
         </div>

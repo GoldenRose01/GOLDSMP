@@ -18,7 +18,9 @@ pub struct GDriveConfig {
     pub refresh_token: String,
     pub token_expires_at: i64,
     #[serde(default)]
-    pub auth_mode: String, // "oauth2" | "gdrive_cli" | "direct_token"
+    pub auth_mode: String, // "oauth2" | "gdrive_cli" | "direct_token" | "external_drive"
+    #[serde(default)]
+    pub external_backup_dir: String, // Non-S3 external drive / NAS / rclone / WebDAV mount path
 }
 
 impl Default for GDriveConfig {
@@ -43,6 +45,7 @@ impl Default for GDriveConfig {
             .and_then(|v| v.parse::<usize>().ok())
             .filter(|&n| n >= 1)
             .unwrap_or(5);
+        let external_backup_dir = std::env::var("GOLDSMP_EXTERNAL_BACKUP_DIR").unwrap_or_default();
 
         let cli_auth = is_gdrive_cli_authenticated();
         Self {
@@ -66,6 +69,7 @@ impl Default for GDriveConfig {
             } else {
                 String::new()
             },
+            external_backup_dir,
         }
     }
 }
@@ -82,11 +86,13 @@ pub struct GDrivePublicStatus {
     pub connected_email: Option<String>,
     pub auth_mode: String,
     pub cli_available: bool,
+    pub external_backup_dir: String,
 }
 
 impl From<GDriveConfig> for GDrivePublicStatus {
     fn from(c: GDriveConfig) -> Self {
         let cli_avail = is_gdrive_cli_authenticated();
+        let has_ext = !c.external_backup_dir.trim().is_empty();
         Self {
             enabled: c.enabled,
             client_id: c.client_id,
@@ -94,10 +100,23 @@ impl From<GDriveConfig> for GDrivePublicStatus {
             redirect_uri: c.redirect_uri,
             server_folder_name: c.server_folder_name,
             max_backups_per_instance: c.max_backups_per_instance,
-            connected: c.connected,
-            connected_email: c.connected_email,
-            auth_mode: c.auth_mode,
+            connected: c.connected || has_ext,
+            connected_email: c.connected_email.or_else(|| {
+                if has_ext {
+                    Some(format!("Drive Esterno ({})", c.external_backup_dir.trim()))
+                } else {
+                    None
+                }
+            }),
+            auth_mode: if !c.auth_mode.is_empty() {
+                c.auth_mode
+            } else if has_ext {
+                "external_drive".into()
+            } else {
+                String::new()
+            },
             cli_available: cli_avail,
+            external_backup_dir: c.external_backup_dir,
         }
     }
 }
@@ -905,6 +924,51 @@ pub async fn upload_backup_and_prune(
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
         .collect();
     let inst_folder_name = format!("{}_backup", safe_inst.trim_matches('_'));
+
+    // 0. If a non-S3 external drive / mount path is configured, copy & enforce retention there
+    let mut external_dest_info: Option<String> = None;
+    let ext_dir = cfg.external_backup_dir.trim();
+    if !ext_dir.is_empty() {
+        let target_dir = Path::new(ext_dir).join(server_root).join(&inst_folder_name);
+        std::fs::create_dir_all(&target_dir)
+            .map_err(|e| format!("Impossibile creare cartella su Drive esterno '{}': {}", ext_dir, e))?;
+        let dest_file = target_dir.join(filename);
+        std::fs::copy(local_file, &dest_file)
+            .map_err(|e| format!("Errore copia backup su Drive esterno: {}", e))?;
+
+        // Enforce retention on external drive
+        let keep = cfg.max_backups_per_instance.max(1);
+        if let Ok(entries) = std::fs::read_dir(&target_dir) {
+            let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+                .filter_map(|e| e.ok())
+                .filter_map(|e| {
+                    let p = e.path();
+                    if p.is_file() {
+                        let mtime = e
+                            .metadata()
+                            .ok()
+                            .and_then(|m| m.modified().ok())
+                            .unwrap_or(std::time::UNIX_EPOCH);
+                        Some((mtime, p))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            files.sort_by(|a, b| b.0.cmp(&a.0));
+            for (_, old_path) in files.into_iter().skip(keep) {
+                let _ = std::fs::remove_file(old_path);
+            }
+        }
+        external_dest_info = Some(dest_file.to_string_lossy().to_string());
+    }
+
+    // If Google Drive is not configured/connected, external_backup_dir alone satisfies backup storage
+    if !cfg.connected && !is_gdrive_cli_authenticated() {
+        if let Some(ext_path) = external_dest_info {
+            return Ok(ext_path);
+        }
+    }
 
     // If connected via 1-Click gdrive CLI mode (or if access_token is empty and CLI is authenticated)
     if (cfg.auth_mode == "gdrive_cli" || cfg.access_token.is_empty())
