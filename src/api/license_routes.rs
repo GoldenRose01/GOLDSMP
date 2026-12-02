@@ -46,6 +46,35 @@ pub async fn activate_license(
 }
 
 #[derive(Deserialize)]
+pub struct ImportOfflineLicenseReq {
+    pub token: String,
+}
+
+pub async fn import_license(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<ImportOfflineLicenseReq>,
+) -> Result<Json<license::LicenseStatus>, (StatusCode, String)> {
+    if !auth.has_full_access() {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Solo il Superadmin può importare una licenza offline".into(),
+        ));
+    }
+    let st = license::import_offline_license(&state.db, &state.data_dir, &req.token)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+
+    state.db.log_audit(
+        &auth.0.username,
+        "LICENSE_IMPORT_OFFLINE",
+        &st.tier,
+        &format!("Licenza offline {} importata su dispositivo {}", st.tier, st.device_id),
+        "local",
+    );
+    Ok(Json(st))
+}
+
+#[derive(Deserialize)]
 pub struct ProducerActivateReq {
     pub key: String,
     pub device_id: String,

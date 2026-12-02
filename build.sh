@@ -10,9 +10,14 @@ OAUTH_CLIENT_ID="${GOLDSMP_OAUTH_CLIENT_ID:-}"
 OAUTH_CLIENT_SECRET="${GOLDSMP_OAUTH_CLIENT_SECRET:-}"
 OAUTH_REDIRECT_URI="${GOLDSMP_OAUTH_REDIRECT_URI:-http://localhost:${PORT}/api/gdrive/callback}"
 OAUTH_CLIENT_FILE="${GOLDSMP_OAUTH_CLIENT_FILE:-}"
+PRO_MODE=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --pro)
+      PRO_MODE=1
+      shift
+      ;;
     --oauth-client-id)
       OAUTH_CLIENT_ID="$2"
       shift 2
@@ -68,7 +73,12 @@ echo "[1/2] Compilazione Frontend React + TypeScript..."
 (cd "$SCRIPT_DIR/frontend" && npm install && npm run build)
 
 echo "[2/2] Compilazione binario nativo Rust (release, LTO)..."
-(cd "$SCRIPT_DIR" && cargo build --release)
+if [[ "$PRO_MODE" -eq 1 ]]; then
+  echo "       Modalità PRO attiva (licenza Ed25519 obbligatoria a compile-time)"
+  (cd "$SCRIPT_DIR" && cargo build --release --features pro)
+else
+  (cd "$SCRIPT_DIR" && cargo build --release)
+fi
 
 echo ""
 echo "Compilazione & Setup completati!"

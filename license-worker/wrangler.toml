@@ -1,0 +1,9 @@
+name = "goldsmp-license-worker"
+main = "worker.js"
+compatibility_date = "2024-11-01"
+
+[vars]
+# Opzionale: ID dello store LemonSqueezy per accettare solo chiavi del tuo store
+# LEMON_STORE_ID = "123456"
+# Opzionale: ID della variante "basic" su LemonSqueezy
+# LEMON_BASIC_VARIANT_ID = "789012"

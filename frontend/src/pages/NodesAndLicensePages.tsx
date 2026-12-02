@@ -27,6 +27,8 @@ export const LicenseActivationGate: React.FC<{
   onNotify: (m: string) => void;
 }> = ({ license, onActivated, onLogout, onNotify }) => {
   const [keyInput, setKeyInput] = useState('');
+  const [offlineToken, setOfflineToken] = useState('');
+  const [offlineMode, setOfflineMode] = useState(false);
   const [activating, setActivating] = useState(false);
   const [error, setError] = useState('');
   const [showProducer, setShowProducer] = useState(false);
@@ -48,6 +50,25 @@ export const LicenseActivationGate: React.FC<{
       onActivated(next);
     } catch (err: any) {
       setError(err.message || 'Errore attivazione licenza');
+    } finally {
+      setActivating(false);
+    }
+  };
+
+  const handleImportOffline = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!offlineToken.trim()) return;
+    setError('');
+    setActivating(true);
+    try {
+      const next = await api<LicenseStatus>('/api/license/import', {
+        method: 'POST',
+        body: JSON.stringify({ token: offlineToken.trim() }),
+      });
+      onNotify(`Licenza offline ${next.tier.toUpperCase()} importata con successo!`);
+      onActivated(next);
+    } catch (err: any) {
+      setError(err.message || 'Errore importazione licenza offline');
     } finally {
       setActivating(false);
     }
@@ -135,30 +156,77 @@ export const LicenseActivationGate: React.FC<{
           <code style={{ color: 'var(--accent-hover)' }}>{license.device_id}</code>
         </div>
 
-        <form onSubmit={handleActivate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="field">
-            <label htmlFor="input-license-key">Chiave di Licenza (monouso)</label>
-            <input
-              id="input-license-key"
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-              placeholder="GSMP-FULL-XXXXXXXX-XXXXXXXX-XXXXXXXX"
-              style={{ fontFamily: 'var(--font-mono)' }}
-              required
-            />
-          </div>
-
-          {error && (
-            <div style={{ background: 'var(--danger-soft)', color: 'var(--danger)', padding: '9px 12px', borderRadius: 'var(--radius-sm)', fontSize: 12.5 }}>
-              {error}
-            </div>
-          )}
-
-          <button type="submit" className="btn btn-primary" disabled={activating} style={{ width: '100%' }}>
-            <ShieldCheck size={16} />
-            {activating ? 'Attivazione in corso...' : 'Attiva Licenza su Questo Dispositivo'}
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${!offlineMode ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => { setOfflineMode(false); setError(''); }}
+            style={{ flex: 1 }}
+          >
+            Attivazione Online (1a volta)
           </button>
-        </form>
+          <button
+            type="button"
+            className={`btn btn-sm ${offlineMode ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => { setOfflineMode(true); setError(''); }}
+            style={{ flex: 1 }}
+          >
+            Importa Licenza Offline (.lic)
+          </button>
+        </div>
+
+        {!offlineMode ? (
+          <form onSubmit={handleActivate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="field">
+              <label htmlFor="input-license-key">Chiave di Licenza (monouso)</label>
+              <input
+                id="input-license-key"
+                value={keyInput}
+                onChange={(e) => setKeyInput(e.target.value)}
+                placeholder="GSMP-FULL-XXXXXXXX-XXXXXXXX-XXXXXXXX"
+                style={{ fontFamily: 'var(--font-mono)' }}
+                required
+              />
+            </div>
+
+            {error && (
+              <div style={{ background: 'var(--danger-soft)', color: 'var(--danger)', padding: '9px 12px', borderRadius: 'var(--radius-sm)', fontSize: 12.5 }}>
+                {error}
+              </div>
+            )}
+
+            <button type="submit" className="btn btn-primary" disabled={activating} style={{ width: '100%' }}>
+              <ShieldCheck size={16} />
+              {activating ? 'Attivazione in corso...' : 'Attiva Licenza su Questo Dispositivo'}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleImportOffline} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="field">
+              <label htmlFor="input-offline-lic">Token Offline (GSMP1...) o contenuto di license.lic</label>
+              <textarea
+                id="input-offline-lic"
+                rows={4}
+                value={offlineToken}
+                onChange={(e) => setOfflineToken(e.target.value)}
+                placeholder="GSMP1.eyJ2ZXJzaW9uIjoxLC..."
+                style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                required
+              />
+            </div>
+
+            {error && (
+              <div style={{ background: 'var(--danger-soft)', color: 'var(--danger)', padding: '9px 12px', borderRadius: 'var(--radius-sm)', fontSize: 12.5 }}>
+                {error}
+              </div>
+            )}
+
+            <button type="submit" className="btn btn-primary" disabled={activating} style={{ width: '100%' }}>
+              <ShieldCheck size={16} />
+              {activating ? 'Verifica firma Ed25519...' : 'Verifica & Attiva Licenza Offline'}
+            </button>
+          </form>
+        )}
 
         {license.producer_enabled && (
           <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>

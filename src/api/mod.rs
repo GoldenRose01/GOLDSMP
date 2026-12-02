@@ -260,6 +260,7 @@ pub fn build_router(state: AppState) -> Router {
         // Hardware-Locked Licensing & Producer Key Studio
         .route("/api/license/status", get(license_routes::get_license_status))
         .route("/api/license/activate", post(license_routes::activate_license))
+        .route("/api/license/import", post(license_routes::import_license))
         .route("/api/producer/activate", post(license_routes::producer_activate))
         .route(
             "/api/producer/keys",

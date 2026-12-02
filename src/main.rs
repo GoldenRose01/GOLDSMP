@@ -39,8 +39,33 @@ use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
+fn load_dotenv() {
+    let Ok(content) = std::fs::read_to_string(".env") else {
+        return;
+    };
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = k.trim();
+            let mut val = v.trim();
+            if (val.starts_with('"') && val.ends_with('"') && val.len() >= 2)
+                || (val.starts_with('\'') && val.ends_with('\'') && val.len() >= 2)
+            {
+                val = &val[1..val.len() - 1];
+            }
+            if !key.is_empty() && std::env::var_os(key).is_none() {
+                std::env::set_var(key, val);
+            }
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
+    load_dotenv();
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
