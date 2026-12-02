@@ -133,6 +133,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLogin }) => {
           <span>Nessun limite di licenza</span>
           <span>Default: admin / admin123</span>
         </div>
+        <div
+          style={{
+            marginTop: 10,
+            fontSize: 11,
+            color: 'var(--text-muted)',
+            textAlign: 'center',
+            lineHeight: 1.4,
+          }}
+        >
+          GDPR &amp; ePrivacy UE: sessione effimera (chiusura scheda = cancellazione totale), zero cookie di profilazione, zero CDN/font esterni, GeoIP 100% locale.
+        </div>
       </div>
     </div>
   );

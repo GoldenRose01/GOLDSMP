@@ -206,13 +206,23 @@ pub fn spawn_telemetry_collector(db: Database, pm: Arc<ProcessManager>) {
                         }
                     }
 
-                    // Prune old telemetry once per hour
+                    // Prune old telemetry & personal session/audit records once per hour (GDPR Art. 5 retention)
                     if tick % 720 == 0 {
                         let retention_days = db.get_panel_settings().metrics_retention_days.max(1);
                         let cutoff = now - (retention_days * 86400);
                         let _ = tx.execute(
                             "DELETE FROM metrics_history WHERE timestamp < ?1",
                             params![cutoff],
+                        );
+                        let session_cutoff = (Utc::now() - chrono::Duration::days(retention_days)).to_rfc3339();
+                        let _ = tx.execute(
+                            "DELETE FROM player_sessions WHERE left_at IS NOT NULL AND joined_at < ?1",
+                            params![session_cutoff],
+                        );
+                        let audit_cutoff = (Utc::now() - chrono::Duration::days(retention_days.max(30))).to_rfc3339();
+                        let _ = tx.execute(
+                            "DELETE FROM audit_logs WHERE timestamp < ?1",
+                            params![audit_cutoff],
                         );
                     }
                     let _ = tx.commit();

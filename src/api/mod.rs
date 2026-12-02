@@ -227,6 +227,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/analytics/metrics", get(analytics_routes::get_metrics))
         .route("/api/analytics/overview", get(analytics_routes::get_analytics_overview))
         .route("/api/analytics/export.csv", get(analytics_routes::export_sessions_csv))
+        .route("/api/analytics/gdpr/anonymize", post(analytics_routes::gdpr_anonymize_ips))
         .route(
             "/api/analytics/geo-rules",
             get(analytics_routes::list_geo_rules).post(analytics_routes::create_geo_rule),

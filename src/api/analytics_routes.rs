@@ -357,3 +357,39 @@ pub async fn list_audit_logs(
         .collect();
     Json(logs)
 }
+
+pub async fn gdpr_anonymize_ips(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if auth.0.role != "admin" {
+        return Err((StatusCode::FORBIDDEN, "Solo gli amministratori possono eseguire l'anonimizzazione GDPR".into()));
+    }
+    let (sessions_updated, logs_updated) = {
+        let conn = state.db.conn();
+        let s_cnt = conn
+            .execute(
+                "UPDATE player_sessions SET ip_address = '0.0.0.0' WHERE ip_address != '0.0.0.0'",
+                [],
+            )
+            .unwrap_or(0);
+        let a_cnt = conn
+            .execute(
+                "UPDATE audit_logs SET ip_address = 'anonymized' WHERE ip_address != 'anonymized'",
+                [],
+            )
+            .unwrap_or(0);
+        (s_cnt, a_cnt)
+    };
+    state.db.log_audit(
+        &auth.0.username,
+        "GDPR_ANONYMIZE",
+        "player_sessions,audit_logs",
+        &format!("IP anonimizzati: {} sessioni, {} audit log", sessions_updated, logs_updated),
+        "anonymized",
+    );
+    Ok(Json(serde_json::json!({
+        "sessions_anonymized": sessions_updated,
+        "audit_logs_anonymized": logs_updated
+    })))
+}

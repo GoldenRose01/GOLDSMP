@@ -58,9 +58,31 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ instances, onNotif
             Tracciamento completo di risorse, sessioni giocatori, playtime, IP e geolocalizzazione — 100% incluso senza licenze Premium.
           </p>
         </div>
-        <button className="btn btn-secondary" onClick={exportCsv}>
-          <Download size={15} /> Esporta CSV Sessioni
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            id="btn-gdpr-anonymize-ips"
+            type="button"
+            className="btn btn-secondary"
+            onClick={async () => {
+              if (!window.confirm('Anonimizzare tutti gli indirizzi IP salvati in player_sessions e audit_logs (GDPR Art. 17)?')) return;
+              try {
+                const res = await api<{ sessions_anonymized: number; audit_logs_anonymized: number }>(
+                  '/api/analytics/gdpr/anonymize',
+                  { method: 'POST' }
+                );
+                onNotify(`GDPR: ${res.sessions_anonymized} sessioni e ${res.audit_logs_anonymized} audit log anonimizzati`);
+                loadAll();
+              } catch (err: any) {
+                onNotify(`Errore GDPR: ${err.message}`);
+              }
+            }}
+          >
+            <ShieldAlert size={15} /> GDPR: Anonimizza IP
+          </button>
+          <button className="btn btn-secondary" onClick={exportCsv}>
+            <Download size={15} /> Esporta CSV Sessioni
+          </button>
+        </div>
       </div>
 
       {/* Player Analytics KPIs */}
