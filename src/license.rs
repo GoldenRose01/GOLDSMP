@@ -10,8 +10,27 @@ use std::path::Path;
 type HmacSha256 = Hmac<Sha256>;
 
 fn producer_secret() -> String {
-    std::env::var("GOLDSMP_PRODUCER_SECRET")
-        .unwrap_or_else(|_| "GOLDSMP-PRODUCER-MASTER-SECRET-CHANGE-IN-PROD-2026".into())
+    std::env::var("GOLDSMP_PRODUCER_SECRET").unwrap_or_default()
+}
+
+fn get_or_create_lease_secret(db: &Database) -> String {
+    let conn = db.conn();
+    if let Ok(existing) = conn.query_row::<String, _, _>(
+        "SELECT value FROM kv_settings WHERE key = 'lease_hmac_key'",
+        [],
+        |r| r.get(0),
+    ) {
+        if !existing.is_empty() {
+            return existing;
+        }
+    }
+    let bytes: [u8; 32] = rand::thread_rng().gen();
+    let generated = hex_encode(&bytes);
+    let _ = conn.execute(
+        "INSERT OR REPLACE INTO kv_settings (key, value) VALUES ('lease_hmac_key', ?1)",
+        params![generated],
+    );
+    generated
 }
 
 /// Computes a component-upgrade-safe Device ID.
@@ -115,9 +134,16 @@ fn mask_key(key: &str) -> String {
     }
 }
 
-fn sign_lease(tier: &str, max_instances: usize, device_id: &str, activated_at: &str) -> String {
+fn sign_lease(
+    db: &Database,
+    tier: &str,
+    max_instances: usize,
+    device_id: &str,
+    activated_at: &str,
+) -> String {
+    let secret = get_or_create_lease_secret(db);
     let payload = format!("{}|{}|{}|{}", tier, max_instances, device_id, activated_at);
-    let mut mac = HmacSha256::new_from_slice(producer_secret().as_bytes())
+    let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
         .expect("HMAC accepts any key length");
     mac.update(payload.as_bytes());
     hex_encode(&mac.finalize().into_bytes())
@@ -185,6 +211,7 @@ pub fn get_license_status(db: &Database, data_dir: &Path) -> LicenseStatus {
     }
 
     let expected_sig = sign_lease(
+        db,
         &lease.tier,
         lease.max_instances,
         &lease.device_id,
@@ -385,13 +412,7 @@ pub async fn activate_license_key(
     }
 
     let (tier, max_instances, activated_at) =
-        if std::env::var("GOLDSMP_LICENSE_PROVIDER")
-            .map(|v| v.eq_ignore_ascii_case("lemonsqueezy"))
-            .unwrap_or(false)
-            || !key.starts_with("GSMP-")
-        {
-            activate_via_lemonsqueezy(http, &key, &device_id).await?
-        } else if let Ok(server_url) = std::env::var("GOLDSMP_LICENSE_SERVER_URL") {
+        if let Ok(server_url) = std::env::var("GOLDSMP_LICENSE_SERVER_URL") {
             let url = format!(
                 "{}/api/producer/activate",
                 server_url.trim().trim_end_matches('/')
@@ -429,40 +450,8 @@ pub async fn activate_license_key(
                     .unwrap_or_else(|| Utc::now().to_rfc3339()),
             )
         } else {
-            // Check local issued_licenses table first (Producer / All-in-one)
-            let in_local_db: bool = {
-                let conn = db.conn();
-                conn.query_row(
-                    "SELECT COUNT(*) FROM issued_licenses WHERE key = ?1",
-                    params![key],
-                    |r| r.get::<_, i64>(0),
-                )
-                .unwrap_or(0)
-                    > 0
-            };
-
-            if in_local_db {
-                producer_activate_for_device(db, &key, &device_id)?
-            } else {
-                // Verify offline HMAC-signed key format: GSMP-<TIER>-<HEX1>-<HEX2>-<SIG>
-                let parts: Vec<&str> = key.split('-').collect();
-                if parts.len() != 5 || parts[0] != "GSMP" {
-                    return Err("Formato chiave non valido".into());
-                }
-                let tier_str = match parts[1] {
-                    "BASIC" => "basic",
-                    "FULL" => "full",
-                    _ => return Err("Tier chiave non riconosciuto".into()),
-                };
-                let body = format!("{}-{}-{}-{}", parts[0], parts[1], parts[2], parts[3]);
-                let expected_generic = sign_key_body(&body);
-                let expected_bound = sign_key_body(&format!("{}@{}", body, device_id));
-                if parts[4] != expected_generic && parts[4] != expected_bound {
-                    return Err("Chiave di licenza non valida o legata a un altro ID Dispositivo".into());
-                }
-                let max_inst = if tier_str == "basic" { 4 } else { 0 };
-                (tier_str.to_string(), max_inst, Utc::now().to_rfc3339())
-            }
+            // Exclusively activate via LemonSqueezy API (zero offline secret in client binary!)
+            activate_via_lemonsqueezy(http, &key, &device_id).await?
         };
 
     let lease = LicenseLease {
@@ -471,7 +460,7 @@ pub async fn activate_license_key(
         max_instances,
         device_id: device_id.clone(),
         activated_at: activated_at.clone(),
-        signature: sign_lease(&tier, max_instances, &device_id, &activated_at),
+        signature: sign_lease(db, &tier, max_instances, &device_id, &activated_at),
     };
 
     {
