@@ -10,6 +10,7 @@ id = "6b4de3b232e74c7cb3d74faaf16236d7"
 [vars]
 STRIPE_BASIC_PRICE_ID = ""
 STRIPE_FULL_PRICE_ID = ""
+STRIPE_NODE_PRICE_ID = ""
 
 [[durable_objects.bindings]]
 name = "LICENSE_REGISTRY"
