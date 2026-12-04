@@ -32,7 +32,7 @@ export const LicenseActivationGate: React.FC<{
   const [activating, setActivating] = useState(false);
   const [error, setError] = useState('');
   const [showProducer, setShowProducer] = useState(false);
-  const [genTier, setGenTier] = useState<'basic' | 'full'>('full');
+  const [genTier, setGenTier] = useState<'basic' | 'full' | 'node'>('full');
   const [genNote, setGenNote] = useState('');
   const [generatedKey, setGeneratedKey] = useState('');
 
@@ -100,7 +100,7 @@ export const LicenseActivationGate: React.FC<{
           'radial-gradient(circle at 50% 0%, rgba(245, 185, 50, 0.12), transparent 58%), var(--bg-app)',
       }}
     >
-      <div className="card" style={{ width: '100%', maxWidth: 560, padding: 28 }}>
+      <div className="card" style={{ width: '100%', maxWidth: 620, padding: 28 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 18 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div className="brand-mark" style={{ width: 42, height: 42 }}>
@@ -136,7 +136,7 @@ export const LicenseActivationGate: React.FC<{
           </div>
         )}
 
-        <div className="grid-2" style={{ marginBottom: 16 }}>
+        <div className="grid-3" style={{ marginBottom: 16 }}>
           <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
             <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--arc-cyan)' }}>Tier BASIC</div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
@@ -147,6 +147,12 @@ export const LicenseActivationGate: React.FC<{
             <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--accent)' }}>Tier FULL</div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
               <strong>Istanze illimitate</strong> + Gestione <strong>Multi-Nodo</strong> (Controller + Agent).
+            </div>
+          </div>
+          <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', border: '1px solid rgba(92, 210, 255, 0.35)' }}>
+            <div style={{ fontWeight: 700, fontSize: 13.5, color: '#8ae2ff' }}>Tier NODE</div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
+              Solo <strong>Nodo Agent</strong>: richiede connessione a un server <strong>FULL</strong> attivo, altrimenti senza funzionalità.
             </div>
           </div>
         </div>
@@ -242,9 +248,10 @@ export const LicenseActivationGate: React.FC<{
             {showProducer && (
               <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <select value={genTier} onChange={(e) => setGenTier(e.target.value as 'basic' | 'full')}>
+                  <select value={genTier} onChange={(e) => setGenTier(e.target.value as 'basic' | 'full' | 'node')}>
                     <option value="basic">BASIC (Max 4 Istanze)</option>
                     <option value="full">FULL (Illimitate + Multi-Nodo)</option>
+                    <option value="node">NODE (Solo Nodo per Server FULL)</option>
                   </select>
                   <input
                     style={{ flex: 1, minWidth: 160 }}
@@ -279,7 +286,7 @@ export const LicenseAndProducerPage: React.FC<{
   const [keyInput, setKeyInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [issuedKeys, setIssuedKeys] = useState<IssuedLicense[]>([]);
-  const [genTier, setGenTier] = useState<'basic' | 'full'>('full');
+  const [genTier, setGenTier] = useState<'basic' | 'full' | 'node'>('full');
   const [genNote, setGenNote] = useState('');
   const [genDeviceId, setGenDeviceId] = useState('');
 
@@ -338,7 +345,13 @@ export const LicenseAndProducerPage: React.FC<{
           <div>
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Piano / Tier</div>
             <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--accent)' }}>
-              {license?.tier === 'full' ? 'FULL (Illimitato)' : license?.tier === 'basic' ? 'BASIC (Max 4 Istanze)' : 'Nessuno'}
+              {license?.tier === 'full'
+                ? 'FULL (Illimitato)'
+                : license?.tier === 'basic'
+                ? 'BASIC (Max 4 Istanze)'
+                : license?.tier === 'node'
+                ? `NODE (${license.node_connected ? `Collegato a ${license.connected_controller || 'FULL'}` : 'In attesa di Server FULL'})`
+                : 'Nessuno'}
             </div>
           </div>
           <div>
@@ -358,7 +371,7 @@ export const LicenseAndProducerPage: React.FC<{
         <form onSubmit={handleActivate} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <input
             style={{ flex: 1, minWidth: 240, fontFamily: 'var(--font-mono)' }}
-            placeholder="Inserisci nuova chiave (es. per upgrade da BASIC a FULL)..."
+            placeholder="Inserisci nuova chiave (es. per upgrade da BASIC/NODE a FULL)..."
             value={keyInput}
             onChange={(e) => setKeyInput(e.target.value)}
           />
@@ -375,9 +388,10 @@ export const LicenseAndProducerPage: React.FC<{
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-            <select value={genTier} onChange={(e) => setGenTier(e.target.value as 'basic' | 'full')}>
+            <select value={genTier} onChange={(e) => setGenTier(e.target.value as 'basic' | 'full' | 'node')}>
               <option value="basic">BASIC (Max 4 Istanze)</option>
               <option value="full">FULL (Istanze Infinite + Multi-Nodo)</option>
+              <option value="node">NODE (Solo Nodo per Server FULL)</option>
             </select>
             <input
               style={{ flex: '1 1 180px', minWidth: 160, fontFamily: 'var(--font-mono)' }}
@@ -791,6 +805,174 @@ export const NodesPage: React.FC<{
             )}
           </div>
         ))}
+      </div>
+    </div>
+  );
+};
+
+// --- NODE CONNECTION GATE (shown when tier === 'node' and not connected to a FULL controller) ---
+export const NodeConnectionGate: React.FC<{
+  license: LicenseStatus;
+  onLicenseUpdated: (next: LicenseStatus) => void;
+  onLogout: () => void;
+  onNotify: (m: string) => void;
+}> = ({ license, onLicenseUpdated, onLogout, onNotify }) => {
+  const [selfCfg, setSelfCfg] = useState<NodeSelfConfig | null>(null);
+  const [keyInput, setKeyInput] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const loadSelf = async () => {
+    try {
+      setSelfCfg(await api<NodeSelfConfig>('/api/nodes/self'));
+    } catch {}
+  };
+
+  const checkConnection = async () => {
+    try {
+      const next = await api<LicenseStatus>('/api/license/status');
+      onLicenseUpdated(next);
+    } catch {}
+  };
+
+  useEffect(() => {
+    loadSelf();
+    const timer = setInterval(checkConnection, 5000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const rotateToken = async () => {
+    if (!selfCfg) return;
+    try {
+      const updated = await api<NodeSelfConfig>('/api/nodes/self', {
+        method: 'PUT',
+        body: JSON.stringify({
+          role: 'agent',
+          node_name: selfCfg.node_name,
+          rotate_token: true,
+        }),
+      });
+      setSelfCfg(updated);
+      onNotify('Pairing Token rigenerato!');
+    } catch (err: any) {
+      onNotify(err.message);
+    }
+  };
+
+  const handleUpgrade = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!keyInput.trim()) return;
+    setBusy(true);
+    try {
+      const next = await api<LicenseStatus>('/api/license/activate', {
+        method: 'POST',
+        body: JSON.stringify({ key: keyInput.trim() }),
+      });
+      setKeyInput('');
+      onNotify(`Licenza ${next.tier.toUpperCase()} attivata!`);
+      onLicenseUpdated(next);
+    } catch (err: any) {
+      onNotify(`Errore: ${err.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        minHeight: '100dvh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 20,
+        background:
+          'radial-gradient(circle at 50% 0%, rgba(92, 210, 255, 0.12), transparent 58%), var(--bg-app)',
+      }}
+    >
+      <div className="card" style={{ width: '100%', maxWidth: 600, padding: 28 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div className="brand-mark" style={{ width: 42, height: 42 }}>
+              <Network size={20} />
+            </div>
+            <div>
+              <h1 style={{ fontSize: 19, fontWeight: 700, color: '#fff6dc' }}>
+                Modalità NODE — Connessione a Server FULL Richiesta
+              </h1>
+              <p style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                Licenza attiva: <code>{license.key_masked || 'NODE'}</code> • Tutte le funzionalità sono bloccate finché non è collegato a un Controller FULL
+              </p>
+            </div>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onLogout} title="Esci">
+            <LogOut size={14} />
+          </button>
+        </div>
+
+        <div
+          style={{
+            background: 'var(--warning-soft)',
+            border: '1px solid rgba(245, 185, 50, 0.35)',
+            color: 'var(--accent-hover)',
+            padding: '10px 12px',
+            borderRadius: 'var(--radius-sm)',
+            fontSize: 12.5,
+            marginBottom: 16,
+          }}
+        >
+          Collega questo nodo dal pannello di un server GOLDSMP con licenza <strong>FULL</strong> (sezione <strong>Nodi Multi-Dispositivo</strong>) usando l&apos;URL di questo server e il Pairing Token qui sotto.
+        </div>
+
+        {selfCfg && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+            <div className="field">
+              <label>Nome Nodo</label>
+              <input readOnly value={selfCfg.node_name} />
+            </div>
+            <div className="field">
+              <label>Pairing Token (copialo sul server FULL)</label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input readOnly value={selfCfg.pairing_token} style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }} />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(selfCfg.pairing_token);
+                    onNotify('Pairing Token copiato!');
+                  }}
+                >
+                  <Copy size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={rotateToken}
+                  title="Rigenera Token"
+                >
+                  <RotateCw size={13} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
+          <button type="button" className="btn btn-primary" onClick={checkConnection} style={{ flex: 1 }}>
+            <RefreshCw size={14} /> Verifica Connessione al Server FULL
+          </button>
+        </div>
+
+        <form onSubmit={handleUpgrade} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
+          <input
+            style={{ flex: 1, minWidth: 220, fontFamily: 'var(--font-mono)', fontSize: 12.5 }}
+            placeholder="Oppure inserisci una chiave BASIC o FULL..."
+            value={keyInput}
+            onChange={(e) => setKeyInput(e.target.value)}
+          />
+          <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !keyInput.trim()}>
+            <KeyRound size={14} /> {busy ? 'Attivazione...' : 'Cambia Licenza'}
+          </button>
+        </form>
       </div>
     </div>
   );

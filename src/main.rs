@@ -117,6 +117,7 @@ async fn main() {
     sentinel.spawn_background_loop();
     remote_access.clone().spawn_background_loop();
     ftp_server::spawn_ftp_server(db.clone(), pm.clone(), ftp_port);
+    nodes::spawn_controller_heartbeat(db.clone(), http.clone(), data_dir.clone());
 
     let state = AppState {
         db,

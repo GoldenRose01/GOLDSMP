@@ -90,11 +90,24 @@ async function activateWithLemonSqueezy(key, deviceId, env) {
   const variantName = String(val?.meta?.variant_name ?? '').toLowerCase();
   const productName = String(val?.meta?.product_name ?? '').toLowerCase();
 
+  const isNode =
+    (env.LEMON_NODE_VARIANT_ID &&
+      env.LEMON_NODE_VARIANT_ID.trim() === variantId) ||
+    variantName.includes('node') ||
+    productName.includes('node');
+
   const isBasic =
     (env.LEMON_BASIC_VARIANT_ID &&
       env.LEMON_BASIC_VARIANT_ID.trim() === variantId) ||
     variantName.includes('basic') ||
     productName.includes('basic');
+
+  if (isNode) {
+    return {
+      tier: 'node',
+      max_instances: 0,
+    };
+  }
 
   return {
     tier: isBasic ? 'basic' : 'full',

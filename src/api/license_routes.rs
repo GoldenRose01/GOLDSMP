@@ -126,7 +126,7 @@ pub async fn producer_list_keys(
 
 #[derive(Deserialize)]
 pub struct GenerateKeyReq {
-    pub tier: String, // "basic" | "full"
+    pub tier: String, // "basic" | "full" | "node"
     #[serde(default)]
     pub note: String,
     #[serde(default)]

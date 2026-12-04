@@ -61,6 +61,106 @@ pub fn save_self_config(db: &Database, cfg: &NodeSelfConfig) {
     );
 }
 
+const CONTROLLER_HEARTBEAT_TTL_SECS: i64 = 300;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ControllerLinkState {
+    pub connected: bool,
+    pub controller_device_id: Option<String>,
+    pub controller_name: Option<String>,
+    pub controller_tier: Option<String>,
+    pub last_heartbeat_at: Option<String>,
+}
+
+pub fn record_controller_heartbeat(
+    db: &Database,
+    controller_device_id: &str,
+    controller_name: Option<&str>,
+    controller_tier: &str,
+) {
+    if controller_tier != "full" || controller_device_id.trim().is_empty() {
+        return;
+    }
+    let state = ControllerLinkState {
+        connected: true,
+        controller_device_id: Some(controller_device_id.trim().to_string()),
+        controller_name: controller_name
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        controller_tier: Some("full".to_string()),
+        last_heartbeat_at: Some(Utc::now().to_rfc3339()),
+    };
+    let conn = db.conn();
+    let _ = conn.execute(
+        "INSERT OR REPLACE INTO kv_settings (key, value) VALUES ('node_controller_link', ?1)",
+        params![serde_json::to_string(&state).unwrap_or_default()],
+    );
+}
+
+pub fn clear_controller_link(db: &Database) {
+    let conn = db.conn();
+    let _ = conn.execute(
+        "DELETE FROM kv_settings WHERE key = 'node_controller_link'",
+        [],
+    );
+}
+
+pub fn get_controller_link_status(db: &Database) -> (bool, Option<String>) {
+    let raw: Option<String> = {
+        let conn = db.conn();
+        conn.query_row(
+            "SELECT value FROM kv_settings WHERE key = 'node_controller_link'",
+            [],
+            |r| r.get(0),
+        )
+        .ok()
+    };
+    let Some(s) = raw else {
+        return (false, None);
+    };
+    let Ok(link) = serde_json::from_str::<ControllerLinkState>(&s) else {
+        return (false, None);
+    };
+    if !link.connected || link.controller_tier.as_deref() != Some("full") {
+        return (false, None);
+    }
+    let Some(ts) = link.last_heartbeat_at.as_deref() else {
+        return (false, None);
+    };
+    let Ok(dt) = chrono::DateTime::parse_from_rfc3339(ts) else {
+        return (false, None);
+    };
+    let age = Utc::now().signed_duration_since(dt.with_timezone(&Utc)).num_seconds();
+    if age > CONTROLLER_HEARTBEAT_TTL_SECS {
+        return (false, None);
+    }
+    let label = link
+        .controller_name
+        .filter(|n| !n.is_empty())
+        .or(link.controller_device_id);
+    (true, label)
+}
+
+#[derive(Debug, Clone)]
+pub struct ControllerIdentity {
+    pub tier: String,
+    pub device_id: String,
+    pub node_name: String,
+}
+
+pub fn get_full_controller_identity(db: &Database, data_dir: &Path) -> Option<ControllerIdentity> {
+    let lic = crate::license::get_license_status(db, data_dir);
+    if !lic.active || lic.tier != "full" {
+        return None;
+    }
+    let cfg = load_self_config(db);
+    Some(ControllerIdentity {
+        tier: "full".into(),
+        device_id: lic.device_id,
+        node_name: cfg.node_name,
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LinkedNodeRecord {
     pub id: String,
@@ -168,15 +268,22 @@ pub fn build_local_node_overview(
 pub async fn fetch_remote_node_overview(
     http: &reqwest::Client,
     rec: LinkedNodeRecord,
+    controller: Option<&ControllerIdentity>,
 ) -> NodeOverview {
     let info_url = format!("{}/api/node/info", rec.url);
     let inst_url = format!("{}/api/node/instances", rec.url);
 
-    let info_fut = http
+    let mut info_req = http
         .get(&info_url)
         .header("X-GOLDSMP-Node-Token", &rec.pairing_token)
-        .timeout(std::time::Duration::from_secs(4))
-        .send();
+        .timeout(std::time::Duration::from_secs(4));
+    if let Some(ctrl) = controller {
+        info_req = info_req
+            .header("X-GOLDSMP-Controller-Tier", &ctrl.tier)
+            .header("X-GOLDSMP-Controller-Device-Id", &ctrl.device_id)
+            .header("X-GOLDSMP-Controller-Name", &ctrl.node_name);
+    }
+    let info_fut = info_req.send();
     let inst_fut = http
         .get(&inst_url)
         .header("X-GOLDSMP-Node-Token", &rec.pairing_token)
@@ -273,4 +380,43 @@ pub async fn fetch_remote_node_overview(
             error: Some("Errore comunicazione nodo".into()),
         },
     }
+}
+
+/// Periodically sends heartbeats from an active FULL controller to all linked remote nodes
+/// so that `node`-tier agents know they are connected to an active FULL server.
+pub fn spawn_controller_heartbeat(
+    db: Database,
+    http: reqwest::Client,
+    data_dir: std::path::PathBuf,
+) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(45));
+        loop {
+            interval.tick().await;
+            let Some(ctrl) = get_full_controller_identity(&db, &data_dir) else {
+                continue;
+            };
+            let linked = list_linked_nodes(&db);
+            if linked.is_empty() {
+                continue;
+            }
+            let futs = linked.into_iter().map(|rec| {
+                let http = http.clone();
+                let ctrl = ctrl.clone();
+                async move {
+                    let info_url = format!("{}/api/node/info", rec.url);
+                    let _ = http
+                        .get(&info_url)
+                        .header("X-GOLDSMP-Node-Token", &rec.pairing_token)
+                        .header("X-GOLDSMP-Controller-Tier", &ctrl.tier)
+                        .header("X-GOLDSMP-Controller-Device-Id", &ctrl.device_id)
+                        .header("X-GOLDSMP-Controller-Name", &ctrl.node_name)
+                        .timeout(std::time::Duration::from_secs(4))
+                        .send()
+                        .await;
+                }
+            });
+            futures::future::join_all(futs).await;
+        }
+    });
 }

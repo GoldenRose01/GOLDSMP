@@ -283,6 +283,7 @@ pub fn build_router(state: AppState) -> Router {
             post(node_routes::proxy_remote_instance_action),
         )
         .route("/api/node/info", get(node_routes::agent_info))
+        .route("/api/node/disconnect", post(node_routes::agent_disconnect))
         .route("/api/node/instances", get(node_routes::agent_instances))
         .route(
             "/api/node/instances/:inst_id/:action",
@@ -315,9 +316,41 @@ pub fn build_router(state: AppState) -> Router {
         .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
+            node_license_guard,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
             crate::security::security_middleware,
         ))
         .layer(cors)
         .layer(tower_http::compression::CompressionLayer::new())
         .with_state(state)
+}
+
+async fn node_license_guard(
+    State(state): State<AppState>,
+    req: axum::http::Request<axum::body::Body>,
+    next: axum::middleware::Next,
+) -> Response {
+    let path = req.uri().path();
+    if path.starts_with("/api/") {
+        let is_exempt = path.starts_with("/api/auth/")
+            || path.starts_with("/api/license/")
+            || path.starts_with("/api/producer/")
+            || path == "/api/nodes/self"
+            || path.starts_with("/api/node/")
+            || (path == "/api/settings" && req.method() == axum::http::Method::GET);
+
+        if !is_exempt {
+            let lic = crate::license::get_license_status(&state.db, &state.data_dir);
+            if lic.active && lic.tier == "node" && !lic.node_connected {
+                return (
+                    StatusCode::FORBIDDEN,
+                    "Licenza NODE non connessa a un server FULL: tutte le funzionalità sono disabilitate finché un Controller FULL non collega questo nodo.",
+                )
+                    .into_response();
+            }
+        }
+    }
+    next.run(req).await
 }

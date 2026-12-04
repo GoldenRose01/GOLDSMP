@@ -7,3 +7,5 @@ compatibility_date = "2024-11-01"
 # LEMON_STORE_ID = "123456"
 # Opzionale: ID della variante "basic" su LemonSqueezy
 # LEMON_BASIC_VARIANT_ID = "789012"
+# Opzionale: ID della variante "node" su LemonSqueezy
+# LEMON_NODE_VARIANT_ID = "345678"
