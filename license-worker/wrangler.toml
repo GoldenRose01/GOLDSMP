@@ -5,8 +5,7 @@ preview_urls = false
 
 [[kv_namespaces]]
 binding = "LICENSES_KV"
-# Sostituire con l'ID del namespace LICENSES_KV prima del deploy.
-id = "00000000000000000000000000000000"
+id = "6b4de3b232e74c7cb3d74faaf16236d7"
 
 [vars]
 STRIPE_BASIC_PRICE_ID = ""
