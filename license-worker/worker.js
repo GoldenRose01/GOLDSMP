@@ -217,9 +217,11 @@ function receipt(key) {
     button{background:#f5b932;color:#111;cursor:pointer}a{color:#f5b932}</style><main>${body}</main></html>`, key ? 200 : 202);
 }
 
-async function stripeGet(path, env) {
+async function stripeRequest(path, env, body) {
   if (!env.STRIPE_SECRET_KEY) throw new Error('Stripe non configurato');
   const response = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method: body ? 'POST' : 'GET',
+    body,
     headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}` },
   });
   if (response.status === 404) throw new RequestError(404, 'Sessione Stripe non trovata');
@@ -227,16 +229,70 @@ async function stripeGet(path, env) {
   return response.json();
 }
 
+function stripePrice(env, tier) {
+  return {
+    basic: env.STRIPE_BASIC_PRICE_ID,
+    full: env.STRIPE_FULL_PRICE_ID,
+    node: env.STRIPE_NODE_PRICE_ID,
+  }[tier];
+}
+
+async function creatorCheckout(request, url, env) {
+  const credential = request.headers.get('Authorization') ?? '';
+  const token = env.CREATOR_CHECKOUT_TOKEN;
+  if (!token || !/^[A-Fa-f0-9]{64}$/.test(token) || !/^Bearer [A-Fa-f0-9]{64}$/.test(credential)) {
+    throw new RequestError(401, 'Accesso riservato al creatore');
+  }
+  const key = await crypto.subtle.importKey('raw', encoder.encode(token),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+  const expected = await crypto.subtle.sign('HMAC', key, encoder.encode(token));
+  if (!await crypto.subtle.verify('HMAC', key, expected, encoder.encode(credential.slice(7)))) {
+    throw new RequestError(401, 'Accesso riservato al creatore');
+  }
+
+  const input = await request.json().catch(() => null);
+  const tier = input?.tier;
+  if (typeof tier !== 'string' || !Object.hasOwn(tiers, tier)) {
+    throw new RequestError(400, 'Scegli basic, full o node');
+  }
+  const price = stripePrice(env, tier);
+  if (!price || !env.STRIPE_CREATOR_CUSTOMER_ID || !env.STRIPE_CREATOR_PROMOTION_CODE_ID) {
+    throw new Error('Checkout creatore non configurato');
+  }
+  const params = new URLSearchParams({
+    mode: 'payment',
+    customer: env.STRIPE_CREATOR_CUSTOMER_ID,
+    'line_items[0][price]': price,
+    'line_items[0][quantity]': '1',
+    'discounts[0][promotion_code]': env.STRIPE_CREATOR_PROMOTION_CODE_ID,
+    'metadata[goldsmp_creator]': 'v1',
+    success_url: url.origin + '/success?session_id={CHECKOUT_SESSION_ID}',
+    cancel_url: url.origin + '/',
+  });
+  const session = await stripeRequest('checkout/sessions', env, params);
+  if (session.amount_total !== 0 || !session.url) {
+    throw new Error('Stripe non ha applicato lo sconto al 100%');
+  }
+  return json({ url: session.url });
+}
+
+function creatorCompleted(session, env) {
+  return Boolean(env.CREATOR_CHECKOUT_TOKEN && env.STRIPE_CREATOR_CUSTOMER_ID &&
+    env.STRIPE_CREATOR_PROMOTION_CODE_ID &&
+    session.payment_status === 'no_payment_required' && session.amount_total === 0 &&
+    session.amount_subtotal > 0 && session.customer === env.STRIPE_CREATOR_CUSTOMER_ID &&
+    session.metadata?.goldsmp_creator === 'v1' && session.payment_link === null);
+}
+
 async function fulfill(session, env) {
   if (!sessionPattern.test(session.id) || session.mode !== 'payment') return null;
-  if (session.status !== 'complete' || session.payment_status !== 'paid') return null;
-  const lines = await stripeGet(
+  if (session.status !== 'complete' ||
+      (session.payment_status !== 'paid' && !creatorCompleted(session, env))) return null;
+  const lines = await stripeRequest(
     `checkout/sessions/${session.id}/line_items?limit=2&expand[]=data.price.product`, env);
   if (lines.has_more || lines.data.length !== 1 || lines.data[0].quantity !== 1) return null;
   const price = lines.data[0].price;
-  const tier = price?.id && price.id === env.STRIPE_BASIC_PRICE_ID ? 'basic'
-    : price?.id && price.id === env.STRIPE_FULL_PRICE_ID ? 'full'
-    : price?.id && price.id === env.STRIPE_NODE_PRICE_ID ? 'node' : null;
+  const tier = price?.id && Object.keys(tiers).find(name => price.id === stripePrice(env, name));
   if (!tier || price.product?.metadata?.tier !== tier ||
       price.product?.metadata?.max_instances !== String(tiers[tier])) return null;
   return registry(env, 'issue', { session_id: session.id, tier, max_instances: tiers[tier] });
@@ -352,6 +408,9 @@ export default {
     try {
       const url = new URL(request.url);
       if (request.method === 'GET' && url.pathname === '/') return html(OFFLINE_PORTAL_HTML);
+      if (request.method === 'POST' && url.pathname === '/api/creator/checkout') {
+        return await creatorCheckout(request, url, env);
+      }
       if (request.method === 'POST' && url.pathname === '/api/stripe/webhook') {
         return await webhook(request, env);
       }
@@ -360,7 +419,7 @@ export default {
         if (!sessionPattern.test(id ?? '')) throw new RequestError(400, 'Sessione Stripe non valida');
         const key = await env.LICENSES_KV.get('session:' + id);
         if (key && keyPattern.test(key)) return receipt(key);
-        return receipt(await fulfill(await stripeGet('checkout/sessions/' + id, env), env));
+        return receipt(await fulfill(await stripeRequest('checkout/sessions/' + id, env), env));
       }
       if (request.method === 'POST' && url.pathname === '/api/producer/activate') {
         const input = await request.json().catch(() => null);
