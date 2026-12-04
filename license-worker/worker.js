@@ -1,14 +1,3 @@
-/**
- * GOLDSMP Serverless License Broker (Cloudflare Worker - Piano Gratuito 0€/mese)
- *
- * Collega LemonSqueezy (pagamenti + gestione attivazioni) alla firma offline Ed25519.
- * La chiave privata Ed25519 vive SOLO nei Secret di Cloudflare Workers.
- *
- * Endpoints:
- *   GET  /                      -> Pagina web per attivazione air-gapped (genera file license.lic)
- *   POST /api/producer/activate -> Chiamato dal binario GOLDSMP via GOLDSMP_LICENSE_SERVER_URL
- */
-
 function base64ToBytes(b64) {
   const bin = atob(b64.trim());
   const bytes = new Uint8Array(bin.length);
@@ -58,71 +47,35 @@ function canonicalPayload({ tier, max_instances, device_id, activated_at, key_ma
   return `v1|${tier}|${max_instances}|${device_id}|${activated_at}|${key_masked}`;
 }
 
-async function activateWithLemonSqueezy(key, deviceId, env) {
-  const body = new URLSearchParams();
-  body.set('license_key', key);
-  body.set('instance_name', deviceId);
+const encoder = new TextEncoder();
+const sessionPattern = /^cs_(test|live)_[A-Za-z0-9]{1,200}$/;
+const keyPattern = /^GSMP-(BASIC|FULL)(-[A-F0-9]{8}){4}$/;
+const tiers = { basic: 4, full: 0 };
 
-  const resp = await fetch('https://api.lemonsqueezy.com/v1/licenses/activate', {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: body.toString(),
-  });
-
-  const val = await resp.json();
-  if (!val.activated) {
-    throw new Error(
-      val.error || 'Chiave LemonSqueezy non valida o limite attivazioni raggiunto'
-    );
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
   }
-
-  if (env.LEMON_STORE_ID && env.LEMON_STORE_ID.trim()) {
-    const storeId = String(val?.meta?.store_id ?? '');
-    if (storeId !== env.LEMON_STORE_ID.trim()) {
-      throw new Error('Questa chiave non appartiene allo store ufficiale GOLDSMP');
-    }
-  }
-
-  const variantId = String(val?.meta?.variant_id ?? '');
-  const variantName = String(val?.meta?.variant_name ?? '').toLowerCase();
-  const productName = String(val?.meta?.product_name ?? '').toLowerCase();
-
-  const isBasic =
-    (env.LEMON_BASIC_VARIANT_ID &&
-      env.LEMON_BASIC_VARIANT_ID.trim() === variantId) ||
-    variantName.includes('basic') ||
-    productName.includes('basic');
-
-  return {
-    tier: isBasic ? 'basic' : 'full',
-    max_instances: isBasic ? 4 : 0,
-  };
 }
 
-async function issueSignedLicense(key, deviceId, env) {
-  if (!env.ED25519_PRIVATE_KEY_PKCS8) {
-    throw new Error('Worker non configurato: manca ED25519_PRIVATE_KEY_PKCS8');
-  }
+function plain(message, status = 200) {
+  return new Response(message, { status, headers: { 'Cache-Control': 'no-store' } });
+}
 
-  const normKey = String(key || '').trim().toUpperCase();
-  const normDevice = String(deviceId || '').trim().toUpperCase();
-  if (!normKey || !normDevice) {
-    throw new Error('Parametri key e device_id obbligatori');
-  }
+function json(data) {
+  return Response.json(data, { headers: { 'Cache-Control': 'no-store' } });
+}
 
-  const { tier, max_instances } = await activateWithLemonSqueezy(normKey, normDevice, env);
-  const activated_at = new Date().toISOString();
-  const key_masked = maskKey(normKey);
-
+async function signLicense(key, deviceId, record, env) {
+  const { tier, max_instances, activated_at } = record;
+  const key_masked = maskKey(key);
   const leaseObj = {
     version: 1,
     key_masked,
     tier,
     max_instances,
-    device_id: normDevice,
+    device_id: deviceId,
     activated_at,
   };
 
@@ -172,17 +125,17 @@ const OFFLINE_PORTAL_HTML = `<!doctype html>
 <body>
   <div class="card">
     <h1>GOLDSMP — Generatore Licenza Offline (.lic)</h1>
-    <p>Per server in LAN chiusa senza internet. Inserisci la tua chiave LemonSqueezy e il Device ID mostrato dal pannello GOLDSMP.</p>
+    <p>Per server in LAN chiusa senza internet. Inserisci la tua chiave GOLDSMP e il Device ID mostrato dal pannello GOLDSMP.</p>
     <form id="f">
-      <label>License Key</label>
-      <input id="key" required placeholder="XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX" />
-      <label>Device ID del server LAN</label>
+      <label for="key">License Key</label>
+      <input id="key" required autocomplete="off" />
+      <label for="dev">Device ID del server LAN</label>
       <input id="dev" required placeholder="es. A1B2C3D4E5F6..." />
       <button type="submit">Genera file license.lic</button>
     </form>
     <div id="err" class="err"></div>
     <div id="ok" class="ok">
-      <label>Token Offline (incollalo nel pannello oppure scarica license.lic)</label>
+      <label for="tok">Token Offline (incollalo nel pannello oppure scarica license.lic)</label>
       <textarea id="tok" rows="4" readonly></textarea>
       <button type="button" id="dl">Scarica license.lic</button>
     </div>
@@ -220,36 +173,209 @@ const OFFLINE_PORTAL_HTML = `<!doctype html>
       a.href = URL.createObjectURL(blob);
       a.download = 'license.lic';
       a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
   </script>
 </body>
 </html>`;
 
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
+function html(body, status = 200) {
+  return new Response(body, {
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    },
+  });
+}
 
-    if (request.method === 'GET' && url.pathname === '/') {
-      return new Response(OFFLINE_PORTAL_HTML, {
-        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+function receipt(key) {
+  const body = key
+    ? `<h1>Pagamento confermato</h1><label for="key">Chiave di licenza</label>
+       <input id="key" readonly value="${key}"><button id="copy">Copia chiave</button>
+       <p id="status" role="status"></p><p><a href="/">Genera una licenza offline</a></p>
+       <script>document.getElementById('copy').onclick = async () => {
+         const key = document.getElementById('key');
+         key.select();
+         try {
+           await navigator.clipboard.writeText(key.value);
+           document.getElementById('status').textContent = 'Chiave copiata';
+         } catch {
+           document.getElementById('status').textContent = 'Copia il testo selezionato';
+         }
+       };</script>`
+    : '<h1>Pagamento in attesa di conferma</h1><p>Torna su questa pagina dopo la conferma di Stripe.</p>';
+  return html(`<!doctype html><html lang="it"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Licenza GOLDSMP</title><style>
+    body{color-scheme:dark;background:#0f1117;color:#e6edf3;font:1rem system-ui;max-width:38rem;margin:10vh auto;padding:1rem}
+    input,button{box-sizing:border-box;font:inherit;padding:.7rem;margin:.5rem 0;width:100%}
+    button{background:#f5b932;color:#111;cursor:pointer}a{color:#f5b932}</style><main>${body}</main></html>`, key ? 200 : 202);
+}
+
+async function stripeGet(path, env) {
+  if (!env.STRIPE_SECRET_KEY) throw new Error('Stripe non configurato');
+  const response = await fetch(`https://api.stripe.com/v1/${path}`, {
+    headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}` },
+  });
+  if (response.status === 404) throw new RequestError(404, 'Sessione Stripe non trovata');
+  if (!response.ok) throw new Error('Stripe non disponibile');
+  return response.json();
+}
+
+async function fulfill(session, env) {
+  if (!sessionPattern.test(session.id) || session.mode !== 'payment') return null;
+  if (session.status !== 'complete' || session.payment_status !== 'paid') return null;
+  const lines = await stripeGet(
+    `checkout/sessions/${session.id}/line_items?limit=2&expand[]=data.price.product`, env);
+  if (lines.has_more || lines.data.length !== 1 || lines.data[0].quantity !== 1) return null;
+  const price = lines.data[0].price;
+  const tier = price?.id && price.id === env.STRIPE_BASIC_PRICE_ID ? 'basic'
+    : price?.id && price.id === env.STRIPE_FULL_PRICE_ID ? 'full' : null;
+  if (!tier || price.product?.metadata?.tier !== tier ||
+      price.product?.metadata?.max_instances !== String(tiers[tier])) return null;
+  return registry(env, 'issue', { session_id: session.id, tier, max_instances: tiers[tier] });
+}
+
+async function verifyStripeSignature(raw, header, secret) {
+  if (!secret) throw new Error('Webhook Stripe non configurato');
+  const fields = (header ?? '').split(',').map(field => field.trim().split('='));
+  const timestamp = fields.find(([name]) => name === 't')?.[1];
+  if (!/^\d{1,12}$/.test(timestamp ?? '') ||
+      Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
+  const key = await crypto.subtle.importKey('raw', encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  const prefix = encoder.encode(timestamp + '.');
+  const payload = new Uint8Array(prefix.length + raw.length);
+  payload.set(prefix);
+  payload.set(raw, prefix.length);
+  for (const [name, value] of fields) {
+    if (name !== 'v1' || !/^[a-f0-9]{64}$/i.test(value ?? '')) continue;
+    const signature = Uint8Array.from(value.match(/../g), byte => parseInt(byte, 16));
+    if (await crypto.subtle.verify('HMAC', key, signature, payload)) return true;
+  }
+  return false;
+}
+
+async function webhook(request, env) {
+  const raw = new Uint8Array(await request.arrayBuffer());
+  if (!await verifyStripeSignature(raw, request.headers.get('Stripe-Signature'), env.STRIPE_WEBHOOK_SECRET)) {
+    throw new RequestError(400, 'Firma Stripe non valida');
+  }
+  const event = JSON.parse(new TextDecoder().decode(raw));
+  if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) {
+    await fulfill(event.data.object, env);
+  }
+  return json({ received: true });
+}
+
+async function registry(env, operation, payload) {
+  const stub = env.LICENSE_REGISTRY.get(env.LICENSE_REGISTRY.idFromName('goldsmp-v1'));
+  const response = await stub.fetch('https://registry.internal/' + operation, {
+    method: 'POST', body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new RequestError(response.status, await response.text());
+  return response.json();
+}
+
+export class LicenseRegistry {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.storage = ctx.storage;
+    this.kv = env.LICENSES_KV;
+  }
+
+  async fetch(request) {
+    const operation = new URL(request.url).pathname;
+    const input = await request.json();
+    if (operation === '/issue') {
+      return this.ctx.blockConcurrencyWhile(async () => {
+        const sessionKey = 'session:' + input.session_id;
+        const { key, record } = this.storage.transactionSync(() => {
+          const index = this.storage.kv;
+          const previous = index.get(sessionKey);
+          if (previous) return { key: previous, record: index.get('key:' + previous) };
+          const random = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+          const key = `GSMP-${input.tier.toUpperCase()}-${random.match(/.{8}/g).join('-')}`;
+          if (index.get('key:' + key)) throw new Error('Collisione chiave');
+          const record = { ...input, bound_device_id: null, revoked: false, created_at: new Date().toISOString() };
+          index.put('key:' + key, record);
+          index.put(sessionKey, key);
+          return { key, record };
+        });
+        if (!this.storage.kv.get('published:' + key)) {
+          await this.kv.put('key:' + key, JSON.stringify(record));
+          await this.kv.put(sessionKey, key);
+          this.storage.kv.put('published:' + key, true);
+        }
+        return json(key);
       });
     }
-
-    if (request.method === 'POST' && url.pathname === '/api/producer/activate') {
-      try {
-        const { key, device_id } = await request.json();
-        const result = await issueSignedLicense(key, device_id, env);
-        return new Response(JSON.stringify(result), {
-          headers: { 'Content-Type': 'application/json' },
-        });
-      } catch (err) {
-        return new Response(err.message || 'Attivazione fallita', {
-          status: 400,
-          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-        });
-      }
+    if (operation === '/activate') {
+      return this.ctx.blockConcurrencyWhile(async () => {
+        const entry = 'key:' + input.key;
+        const record = this.storage.kv.get(entry);
+        if (!record) return plain('Chiave di licenza inesistente', 404);
+        const mirrored = await this.kv.get(entry, 'json');
+        if (record.revoked || mirrored?.revoked === true) {
+          this.storage.kv.put(entry, { ...record, revoked: true });
+          return plain('Chiave di licenza revocata', 403);
+        }
+        if (record.bound_device_id && record.bound_device_id !== input.device_id) {
+          return plain('Chiave già utilizzata su un altro dispositivo', 409);
+        }
+        if (!record.bound_device_id) {
+          record.bound_device_id = input.device_id;
+          record.activated_at = new Date().toISOString();
+          this.storage.kv.put(entry, record);
+        }
+        if (!this.storage.kv.get('bound:' + input.key)) {
+          const wait = Date.parse(record.created_at) + 1100 - Date.now();
+          if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+          await this.kv.put(entry, JSON.stringify(record));
+          this.storage.kv.put('bound:' + input.key, true);
+        }
+        return json(record);
+      });
     }
+    return plain('Not Found', 404);
+  }
+}
 
-    return new Response('Not Found', { status: 404 });
+export default {
+  async fetch(request, env) {
+    try {
+      const url = new URL(request.url);
+      if (request.method === 'GET' && url.pathname === '/') return html(OFFLINE_PORTAL_HTML);
+      if (request.method === 'POST' && url.pathname === '/api/stripe/webhook') {
+        return await webhook(request, env);
+      }
+      if (request.method === 'GET' && url.pathname === '/success') {
+        const id = url.searchParams.get('session_id');
+        if (!sessionPattern.test(id ?? '')) throw new RequestError(400, 'Sessione Stripe non valida');
+        const key = await env.LICENSES_KV.get('session:' + id);
+        if (key && keyPattern.test(key)) return receipt(key);
+        return receipt(await fulfill(await stripeGet('checkout/sessions/' + id, env), env));
+      }
+      if (request.method === 'POST' && url.pathname === '/api/producer/activate') {
+        const input = await request.json().catch(() => null);
+        const key = typeof input?.key === 'string' ? input.key.trim().toUpperCase() : '';
+        const deviceId = typeof input?.device_id === 'string' ? input.device_id.trim() : '';
+        if (!keyPattern.test(key) || !/^[A-F0-9]{32}$/.test(deviceId)) {
+          throw new RequestError(400, 'Chiave o Device ID non valido');
+        }
+        if (!env.ED25519_PRIVATE_KEY_PKCS8) throw new Error('Firma non configurata');
+        const record = await registry(env, 'activate', { key, device_id: deviceId });
+        return json(await signLicense(key, deviceId, record, env));
+      }
+      return plain('Not Found', 404);
+    } catch (error) {
+      if (error instanceof RequestError) return plain(error.message, error.status);
+      return plain('Servizio licenze temporaneamente non disponibile. Riprova.', 503);
+    }
   },
 };
