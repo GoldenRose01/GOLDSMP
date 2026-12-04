@@ -49,8 +49,8 @@ function canonicalPayload({ tier, max_instances, device_id, activated_at, key_ma
 
 const encoder = new TextEncoder();
 const sessionPattern = /^cs_(test|live)_[A-Za-z0-9]{1,200}$/;
-const keyPattern = /^GSMP-(BASIC|FULL)(-[A-F0-9]{8}){4}$/;
-const tiers = { basic: 4, full: 0 };
+const keyPattern = /^GSMP-(BASIC|FULL|NODE)(-[A-F0-9]{8}){4}$/;
+const tiers = { basic: 4, full: 0, node: 0 };
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -235,7 +235,8 @@ async function fulfill(session, env) {
   if (lines.has_more || lines.data.length !== 1 || lines.data[0].quantity !== 1) return null;
   const price = lines.data[0].price;
   const tier = price?.id && price.id === env.STRIPE_BASIC_PRICE_ID ? 'basic'
-    : price?.id && price.id === env.STRIPE_FULL_PRICE_ID ? 'full' : null;
+    : price?.id && price.id === env.STRIPE_FULL_PRICE_ID ? 'full'
+    : price?.id && price.id === env.STRIPE_NODE_PRICE_ID ? 'node' : null;
   if (!tier || price.product?.metadata?.tier !== tier ||
       price.product?.metadata?.max_instances !== String(tiers[tier])) return null;
   return registry(env, 'issue', { session_id: session.id, tier, max_instances: tiers[tier] });
