@@ -204,6 +204,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Google Drive Cloud Backup & Direct OAuth2 Login Portal
         .route("/api/gdrive/status", get(ops_routes::gdrive_status))
+        .route("/api/gdrive/storage-summary", get(ops_routes::gdrive_storage_summary))
         .route("/api/gdrive/config", put(ops_routes::gdrive_update_config))
         .route("/api/gdrive/import-json", post(ops_routes::gdrive_import_client_json))
         .route("/api/gdrive/auth-url", get(ops_routes::gdrive_auth_url))

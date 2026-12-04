@@ -21,6 +21,8 @@ pub struct GDriveConfig {
     pub auth_mode: String, // "oauth2" | "gdrive_cli" | "direct_token" | "external_drive"
     #[serde(default)]
     pub external_backup_dir: String, // Non-S3 external drive / NAS / rclone / WebDAV mount path
+    #[serde(default)]
+    pub cloud_provider: String, // "Google Drive" | "OneDrive" | "Dropbox" | "MEGA" | "Nextcloud / WebDAV" | "S3 / Backblaze B2" | "NAS / Drive Locale"
 }
 
 impl Default for GDriveConfig {
@@ -70,6 +72,11 @@ impl Default for GDriveConfig {
                 String::new()
             },
             external_backup_dir,
+            cloud_provider: if cli_auth {
+                "Google Drive".into()
+            } else {
+                String::new()
+            },
         }
     }
 }
@@ -87,12 +94,23 @@ pub struct GDrivePublicStatus {
     pub auth_mode: String,
     pub cli_available: bool,
     pub external_backup_dir: String,
+    pub cloud_provider: String,
 }
 
 impl From<GDriveConfig> for GDrivePublicStatus {
     fn from(c: GDriveConfig) -> Self {
         let cli_avail = is_gdrive_cli_authenticated();
         let has_ext = !c.external_backup_dir.trim().is_empty();
+        let is_conn = c.connected || has_ext;
+        let inferred_provider = if !c.cloud_provider.trim().is_empty() {
+            c.cloud_provider.clone()
+        } else if c.connected {
+            "Google Drive".into()
+        } else if has_ext {
+            "Cloud / Drive Esterno".into()
+        } else {
+            String::new()
+        };
         Self {
             enabled: c.enabled,
             client_id: c.client_id,
@@ -100,7 +118,7 @@ impl From<GDriveConfig> for GDrivePublicStatus {
             redirect_uri: c.redirect_uri,
             server_folder_name: c.server_folder_name,
             max_backups_per_instance: c.max_backups_per_instance,
-            connected: c.connected || has_ext,
+            connected: is_conn,
             connected_email: c.connected_email.or_else(|| {
                 if has_ext {
                     Some(format!("Drive Esterno ({})", c.external_backup_dir.trim()))
@@ -117,6 +135,7 @@ impl From<GDriveConfig> for GDrivePublicStatus {
             },
             cli_available: cli_avail,
             external_backup_dir: c.external_backup_dir,
+            cloud_provider: inferred_provider,
         }
     }
 }
@@ -1053,3 +1072,128 @@ pub async fn upload_backup_and_prune(
 
     Ok(format!("{}/{}/{}", server_root, inst_folder_name, filename))
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstanceBackupUsage {
+    pub instance_id: String,
+    pub instance_name: String,
+    pub backup_count: usize,
+    pub total_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CloudStorageSummary {
+    pub provider_name: String,
+    pub connected: bool,
+    pub available_bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
+    pub used_backup_bytes: u64,
+    pub instance_breakdown: Vec<InstanceBackupUsage>,
+}
+
+fn disk_space_for_path(target: &Path) -> (Option<u64>, Option<u64>) {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let canon = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+    let mut best_len = 0usize;
+    let mut best_avail = None;
+    let mut best_total = None;
+    for d in disks.list() {
+        let mp = d.mount_point();
+        if canon.starts_with(mp) {
+            let len = mp.as_os_str().len();
+            if len >= best_len {
+                best_len = len;
+                best_avail = Some(d.available_space());
+                best_total = Some(d.total_space());
+            }
+        }
+    }
+    (best_avail, best_total)
+}
+
+pub async fn get_cloud_storage_summary(
+    db: &Database,
+    http: &reqwest::Client,
+    data_dir: &Path,
+) -> CloudStorageSummary {
+    let cfg = load_config(db);
+    let pub_status: GDrivePublicStatus = cfg.clone().into();
+    let provider_name = if pub_status.cloud_provider.trim().is_empty() {
+        "Non configurato".to_string()
+    } else {
+        pub_status.cloud_provider.clone()
+    };
+
+    // 1. Per-instance backup breakdown from SQLite
+    let mut instance_breakdown = Vec::new();
+    let mut used_backup_bytes: u64 = 0;
+    {
+        let conn = db.conn();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT i.id, i.name, COUNT(b.id) AS cnt, COALESCE(SUM(b.size_bytes), 0) AS sz
+             FROM instances i
+             LEFT JOIN backups b ON b.instance_id = i.id
+             GROUP BY i.id, i.name
+             ORDER BY sz DESC, i.name ASC",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok(InstanceBackupUsage {
+                    instance_id: r.get(0)?,
+                    instance_name: r.get(1)?,
+                    backup_count: r.get::<_, i64>(2)?.max(0) as usize,
+                    total_bytes: r.get::<_, i64>(3)?.max(0) as u64,
+                })
+            }) {
+                for row in rows.flatten() {
+                    used_backup_bytes = used_backup_bytes.saturating_add(row.total_bytes);
+                    instance_breakdown.push(row);
+                }
+            }
+        };
+    }
+
+    // 2. Available / total storage space
+    let (mut available_bytes, mut total_bytes) = (None, None);
+    let ext_dir = cfg.external_backup_dir.trim();
+    if !ext_dir.is_empty() {
+        let p = Path::new(ext_dir);
+        if p.exists() {
+            (available_bytes, total_bytes) = disk_space_for_path(p);
+        }
+    } else if cfg.connected && !cfg.access_token.trim().is_empty() {
+        if let Ok(resp) = http
+            .get("https://www.googleapis.com/drive/v3/about?fields=storageQuota")
+            .bearer_auth(&cfg.access_token)
+            .timeout(std::time::Duration::from_secs(3))
+            .send()
+            .await
+        {
+            if let Ok(val) = resp.json::<serde_json::Value>().await {
+                if let Some(q) = val.get("storageQuota") {
+                    let limit = q.get("limit").and_then(|v| v.as_str()).and_then(|s| s.parse::<u64>().ok());
+                    let usage = q.get("usage").and_then(|v| v.as_str()).and_then(|s| s.parse::<u64>().ok());
+                    if let (Some(l), Some(u)) = (limit, usage) {
+                        total_bytes = Some(l);
+                        available_bytes = Some(l.saturating_sub(u));
+                    }
+                }
+            }
+        }
+    }
+
+    // Fallback to local backup disk space if cloud quota wasn't fetched
+    if available_bytes.is_none() {
+        let backups_dir = data_dir.join("backups");
+        (available_bytes, total_bytes) = disk_space_for_path(&backups_dir);
+    }
+
+    CloudStorageSummary {
+        provider_name,
+        connected: pub_status.connected,
+        available_bytes,
+        total_bytes,
+        used_backup_bytes,
+        instance_breakdown,
+    }
+}
+

@@ -1,6 +1,6 @@
 [package]
 name = "goldsmp"
-version = "2.0.0-rc.3"
+version = "2.0.1"
 edition = "2021"
 description = "GOLDSMP — Greatest Optimized Lightweight Dedicated Server Management Panel written in Rust"
 

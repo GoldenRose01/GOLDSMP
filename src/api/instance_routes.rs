@@ -646,7 +646,7 @@ process.stdin.on('data', (chunk) => {{
             name, port, name
         );
         let _ = std::fs::write(work_dir.join("index.js"), demo_js);
-    } else if template_id == "github-webservice" {
+    } else if template_id == "github-webservice" || template_id == "llm-local-studio" {
         sync_settings_to_disk(work_dir, template_id, settings);
     } else if template_id == "generic-python" {
         let demo_py = format!(
@@ -886,6 +886,10 @@ fn sync_settings_to_disk(
 ) {
     if template_id == "github-webservice" {
         write_webservice_runner_script(work_dir, settings);
+        return;
+    }
+    if template_id == "llm-local-studio" {
+        write_llm_studio_files(work_dir, settings);
         return;
     }
     if template_id == "horizon-mc" {
@@ -1322,6 +1326,155 @@ pub async fn get_minecraft_loader_info(
         active_version,
     }))
 }
+
+fn write_llm_studio_files(work_dir: &PathBuf, settings: &HashMap<String, String>) {
+    let get = |k: &str, def: &str| -> String {
+        settings
+            .get(k)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| def.to_string())
+    };
+    let engine = get("llm_engine", "lmstudio");
+    let model_id = get("model_id", "llama-3.2-3b-instruct");
+    let port = get("port", "1234");
+    let host = get("host", "0.0.0.0");
+    let ctx = get("context_length", "8192");
+    let gpu = get("gpu_layers", "auto");
+    let threads = get("threads", "4");
+    let api_key = settings.get("api_key").cloned().unwrap_or_default();
+    let cors = get("cors_enabled", "true");
+    let auto_install = get("auto_install", "true");
+
+    let cfg_json = serde_json::json!({
+        "engine": engine,
+        "model_id": model_id,
+        "host": host,
+        "port": port.parse::<u16>().unwrap_or(1234),
+        "openai_base_url": format!("http://{}:{}/v1", if host == "0.0.0.0" { "localhost" } else { &host }, port),
+        "chat_completions_endpoint": format!("http://{}:{}/v1/chat/completions", if host == "0.0.0.0" { "localhost" } else { &host }, port),
+        "context_length": ctx.parse::<u32>().unwrap_or(8192),
+        "gpu_layers": gpu,
+        "threads": threads.parse::<u32>().unwrap_or(4),
+        "cors_enabled": cors == "true" || cors == "1",
+        "auto_install": auto_install == "true" || auto_install == "1",
+    });
+    let _ = std::fs::write(
+        work_dir.join("llm_config.json"),
+        serde_json::to_string_pretty(&cfg_json).unwrap_or_default(),
+    );
+
+    let sh_escape = |s: &str| -> String { s.replace('\'', "'\\''") };
+    let script = format!(
+        r#"#!/usr/bin/env bash
+set -euo pipefail
+
+ENGINE='{engine}'
+MODEL_ID='{model_id}'
+PORT='{port}'
+HOST='{host}'
+CTX='{ctx}'
+GPU='{gpu}'
+THREADS='{threads}'
+API_KEY='{api_key}'
+CORS='{cors}'
+AUTO_INSTALL='{auto_install}'
+
+echo "=== GOLDSMP Local LLM Studio Server ==="
+echo "Motore: $ENGINE | Modello: $MODEL_ID | API: http://$HOST:$PORT/v1/chat/completions"
+
+if [[ "$ENGINE" == "lmstudio" ]]; then
+  export PATH="$HOME/.lmstudio/bin:$HOME/.cache/lm-studio/bin:$PATH"
+  if ! command -v lms >/dev/null 2>&1; then
+    if [[ "$AUTO_INSTALL" == "true" ]]; then
+      echo "[LM Studio] CLI 'lms' non trovata. Avvio installazione automatica..."
+      npx --yes @lmstudio/lms bootstrap || true
+    fi
+  fi
+  if ! command -v lms >/dev/null 2>&1; then
+    echo "[ERRORE] LM Studio CLI ('lms') non trovata. Installa LM Studio da https://lmstudio.ai/ oppure seleziona 'ollama' nelle Impostazioni."
+    exit 1
+  fi
+  trap 'lms server stop >/dev/null 2>&1 || true' EXIT INT TERM
+  if [[ "$AUTO_INSTALL" == "true" ]]; then
+    lms get "$MODEL_ID" -y || true
+  fi
+  lms load "$MODEL_ID" --context-length "$CTX" --gpu "$GPU" -y || true
+  CORS_FLAG=""
+  if [[ "$CORS" == "true" ]]; then
+    CORS_FLAG="--cors"
+  fi
+  echo "[LM Studio] Server listening on http://$HOST:$PORT/v1"
+  lms server start --port "$PORT" $CORS_FLAG
+  exec lms log stream
+elif [[ "$ENGINE" == "ollama" ]]; then
+  if ! command -v ollama >/dev/null 2>&1; then
+    if [[ "$AUTO_INSTALL" == "true" ]]; then
+      echo "[Ollama] Installazione automatica Ollama..."
+      curl -fsSL https://ollama.com/install.sh | sh
+    else
+      echo "[ERRORE] 'ollama' non installato. Abilita auto_install o installalo da https://ollama.com"
+      exit 1
+    fi
+  fi
+  export OLLAMA_HOST="$HOST:$PORT"
+  if [[ "$CORS" == "true" ]]; then
+    export OLLAMA_ORIGINS="*"
+  fi
+  ollama serve &
+  SERVER_PID=$!
+  trap 'kill $SERVER_PID 2>/dev/null || true' EXIT INT TERM
+  sleep 2
+  if [[ "$AUTO_INSTALL" == "true" ]]; then
+    ollama pull "$MODEL_ID" || true
+  fi
+  echo "[Ollama] OpenAI-compatible server listening on http://$HOST:$PORT/v1"
+  wait $SERVER_PID
+elif [[ "$ENGINE" == "llamacpp" ]]; then
+  BIN=""
+  if command -v llama-server >/dev/null 2>&1; then
+    BIN="$(command -v llama-server)"
+  elif [[ -x "./llama-server" ]]; then
+    BIN="./llama-server"
+  fi
+  if [[ -z "$BIN" ]]; then
+    echo "[ERRORE] Binario 'llama-server' (llama.cpp) non trovato nel PATH o nella cartella istanza."
+    echo "Scaricalo da https://github.com/ggerganov/llama.cpp/releases oppure usa 'ollama' / 'lmstudio'."
+    exit 1
+  fi
+  NGL="$GPU"
+  if [[ "$NGL" == "auto" ]]; then NGL="99"; fi
+  ARGS=(-m "$MODEL_ID" --host "$HOST" --port "$PORT" -c "$CTX" -ngl "$NGL" -t "$THREADS")
+  if [[ -n "$API_KEY" ]]; then
+    ARGS+=(--api-key "$API_KEY")
+  fi
+  echo "[llama.cpp] Server listening on http://$HOST:$PORT/v1"
+  exec "$BIN" "${{ARGS[@]}}"
+else
+  echo "[ERRORE] Motore sconosciuto: $ENGINE"
+  exit 1
+fi
+"#,
+        engine = sh_escape(&engine),
+        model_id = sh_escape(&model_id),
+        port = sh_escape(&port),
+        host = sh_escape(&host),
+        ctx = sh_escape(&ctx),
+        gpu = sh_escape(&gpu),
+        threads = sh_escape(&threads),
+        api_key = sh_escape(&api_key),
+        cors = sh_escape(&cors),
+        auto_install = sh_escape(&auto_install),
+    );
+    let script_path = work_dir.join("run_llm.sh");
+    let _ = std::fs::write(&script_path, script);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
 
 
 

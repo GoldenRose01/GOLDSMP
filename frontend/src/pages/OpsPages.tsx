@@ -855,8 +855,11 @@ export const SettingsPage: React.FC<{
   const [updCfg, setUpdCfg] = useState<UpdaterConfig | null>(null);
   const [checking, setChecking] = useState(false);
 
-  // Install-time OAuth Client (Google Drive & OIDC) state
+  // Install-time OAuth Client & Multi-Cloud Backup state
   const [gdStatus, setGdStatus] = useState<any>(null);
+  const [cloudSummary, setCloudSummary] = useState<any>(null);
+  const [cloudConfigOpen, setCloudConfigOpen] = useState(false);
+  const [gdProvider, setGdProvider] = useState('Google Drive');
   const [gdClientId, setGdClientId] = useState('');
   const [gdClientSecret, setGdClientSecret] = useState('');
   const [gdRedirectUri, setGdRedirectUri] = useState(
@@ -874,8 +877,13 @@ export const SettingsPage: React.FC<{
 
   const loadGdriveStatus = async () => {
     try {
-      const g = await api<any>('/api/gdrive/status');
+      const [g, sum] = await Promise.all([
+        api<any>('/api/gdrive/status'),
+        api<any>('/api/gdrive/storage-summary').catch(() => null),
+      ]);
       setGdStatus(g);
+      if (sum) setCloudSummary(sum);
+      setGdProvider(g.cloud_provider || (g.external_backup_dir ? 'Nextcloud / WebDAV / NAS' : 'Google Drive'));
       setGdClientId(g.client_id || '');
       setGdRedirectUri(g.redirect_uri || `${window.location.origin}/api/gdrive/callback`);
       setGdFolder(g.server_folder_name || 'GOLDSMP-Server');
@@ -921,18 +929,52 @@ export const SettingsPage: React.FC<{
         max_backups_per_instance: Number(gdMaxBackups) || 5,
         external_backup_dir: gdExternalDir,
         direct_token: gdDirectToken.trim() || undefined,
+        cloud_provider: gdProvider,
       }),
     }).catch(() => null);
     if (gUpdated) {
       setGdStatus(gUpdated);
       setGdDirectToken('');
-    }
-    if (gUpdated) {
-      setGdStatus(gUpdated);
       setGdClientSecret('');
+      api<any>('/api/gdrive/storage-summary').then(setCloudSummary).catch(() => {});
     }
     onSaved(updated);
-    onNotify('Impostazioni, Client OAuth e configurazione aggiornamenti salvati');
+    onNotify('Impostazioni, Storage Cloud e configurazione aggiornamenti salvati');
+  };
+
+  const saveCloudConfig = async () => {
+    try {
+      const gUpdated = await api<any>('/api/gdrive/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          enabled: gdEnabled,
+          client_id: gdClientId,
+          client_secret: gdClientSecret || undefined,
+          redirect_uri: gdRedirectUri,
+          server_folder_name: gdFolder,
+          max_backups_per_instance: Number(gdMaxBackups) || 5,
+          external_backup_dir: gdExternalDir,
+          direct_token: gdDirectToken.trim() || undefined,
+          cloud_provider: gdProvider,
+        }),
+      });
+      setGdStatus(gUpdated);
+      setGdDirectToken('');
+      setGdClientSecret('');
+      const sum = await api<any>('/api/gdrive/storage-summary').catch(() => null);
+      if (sum) setCloudSummary(sum);
+      setCloudConfigOpen(false);
+      onNotify(`Configurazione ${gdProvider} salvata!`);
+    } catch (err: any) {
+      onNotify(`Errore salvataggio Cloud: ${err.message}`);
+    }
+  };
+
+  const formatStorageBytes = (bytes?: number | null) => {
+    if (bytes === null || bytes === undefined) return '--';
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   };
 
   const handleImportOAuthJson = async (file: File | null) => {
@@ -1006,362 +1048,597 @@ export const SettingsPage: React.FC<{
         </button>
       </div>
 
-      {/* Install-Time OAuth Client Provisioning Card */}
-      <div className="card">
-        <div className="card-header" style={{ flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span className="card-title">Storage Backup del Proprietario (Superadmin — Google Drive &amp; Drive Non-S3)</span>
-            <span
-              className={`status-badge ${
-                gdStatus?.connected
-                  ? 'status-running'
-                  : gdClientId
-                  ? 'status-starting'
-                  : 'status-stopped'
-              }`}
-            >
-              <span className="status-dot" />
-              {gdStatus?.connected
-                ? `Collegato (${gdStatus.connected_email || gdStatus.auth_mode || 'Attivo'})`
-                : gdClientId
-                ? 'Credenziali OAuth Pronte'
-                : 'Non Collegato'}
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <label
-              htmlFor="input-import-oauth-json-settings"
-              className="btn btn-secondary btn-sm"
-              style={{ cursor: 'pointer' }}
-              title="Carica il file client_secret.json / oauth_client.json di Google Cloud e salvalo nelle condizioni di installazione"
-            >
-              Importa client_secret.json
-            </label>
-            <input
-              id="input-import-oauth-json-settings"
-              type="file"
-              accept=".json,application/json"
-              style={{ display: 'none' }}
-              onChange={(e) => handleImportOAuthJson(e.target.files?.[0] || null)}
-            />
-            <button
-              id="btn-open-oauth-portal-settings"
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => {
-                const popup = window.open(
-                  '/api/gdrive/login?portal=1',
-                  'goldsmp_oauth_portal',
-                  'width=700,height=780'
-                );
-                const t = setInterval(() => {
-                  if (!popup || popup.closed) {
-                    clearInterval(t);
-                    loadGdriveStatus();
-                  }
-                }, 1200);
-              }}
-            >
-              Collega Drive del Proprietario
-            </button>
-          </div>
-        </div>
-
-        <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 12 }}>
-          Solo il <strong>Superadmin</strong> può collegare lo storage di backup del pannello (nessun login Google per gli utenti). Puoi usare un <strong>Drive Esterno Non-S3</strong> (NAS, rclone mount, WebDAV, USB) oppure <strong>Google Drive</strong> via Token / OAuth2.
-        </p>
-
-        <div className="grid-2" style={{ marginBottom: 14 }}>
-          <div className="field">
-            <label htmlFor="input-gd-external-dir">Drive Esterno / Cartella Montata (Non-S3: NAS, rclone, WebDAV, USB)</label>
-            <input
-              id="input-gd-external-dir"
-              value={gdExternalDir}
-              onChange={(e) => setGdExternalDir(e.target.value)}
-              placeholder="Es. /mnt/backup-drive oppure /media/nas/goldsmp"
-            />
-            <span className="field-hint">
-              Se impostato, ogni backup viene copiato automaticamente in questa cartella con retention automatica (senza S3 né OAuth).
-            </span>
-          </div>
-          <div className="field">
-            <label htmlFor="input-gd-direct-token">Token Diretto Google Drive (Opzionale — senza Web OAuth)</label>
-            <input
-              id="input-gd-direct-token"
-              type="password"
-              value={gdDirectToken}
-              onChange={(e) => setGdDirectToken(e.target.value)}
-              placeholder="Incolla Access Token Google (ya29....) e premi Salva Tutto"
-            />
-            <span className="field-hint">
-              Alternativa rapida da OAuth Playground senza dover configurare Redirect URI su Google Cloud.
-            </span>
-          </div>
-        </div>
-
-        <div className="api-links-bar">
-          <span className="api-links-label">Link Diretti Google Drive:</span>
-          <a
-            href="https://console.cloud.google.com/apis/library/drive.googleapis.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="api-link-chip"
-          >
-            1. Abilita Drive API <ExternalLink size={12} />
-          </a>
-          <a
-            href="https://console.cloud.google.com/apis/credentials/consent"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="api-link-chip"
-          >
-            2. Consenso OAuth <ExternalLink size={12} />
-          </a>
-          <a
-            href="https://console.cloud.google.com/apis/credentials"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="api-link-chip"
-          >
-            3. Crea Client ID / Secret <ExternalLink size={12} />
-          </a>
-          <a
-            href="https://developers.google.com/oauthplayground/?scope=https://www.googleapis.com/auth/drive.file"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="api-link-chip"
-          >
-            OAuth Playground (Token) <ExternalLink size={12} />
-          </a>
-        </div>
-
-        <div className="grid-3" style={{ marginBottom: 12 }}>
-          <div className="field">
-            <label htmlFor="input-gd-client-id">Google OAuth2 Client ID</label>
-            <input
-              id="input-gd-client-id"
-              value={gdClientId}
-              onChange={(e) => setGdClientId(e.target.value)}
-              placeholder="xxxx.apps.googleusercontent.com"
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="input-gd-client-secret">
-              Google OAuth2 Client Secret {gdStatus?.has_client_secret ? '(già salvato)' : ''}
-            </label>
-            <input
-              id="input-gd-client-secret"
-              type="password"
-              value={gdClientSecret}
-              onChange={(e) => setGdClientSecret(e.target.value)}
-              placeholder={gdStatus?.has_client_secret ? '•••••••• (lascia vuoto per mantenere)' : 'GOCSPX-...'}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="input-gd-redirect-uri">OAuth2 Redirect URI (da copiare in Google Cloud)</label>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <input
-                id="input-gd-redirect-uri"
-                value={gdRedirectUri}
-                onChange={(e) => setGdRedirectUri(e.target.value)}
-              />
+      {/* Side-by-side on Desktop: Cloud Storage Summary (Left) + Auto-Updater (Right) */}
+      <div className="grid-2" style={{ alignItems: 'stretch' }}>
+        {/* Left Card: Minimal Cloud Backup Summary */}
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 14 }}>
+          <div>
+            <div className="card-header" style={{ flexWrap: 'wrap', marginBottom: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span className="card-title">Storage Cloud Backup</span>
+                <span
+                  className={`status-badge ${
+                    gdStatus?.connected ? 'status-running' : 'status-stopped'
+                  }`}
+                >
+                  <span className="status-dot" />
+                  {gdStatus?.connected ? 'Collegato' : 'Non Configurato'}
+                </span>
+              </div>
               <button
+                id="btn-open-cloud-config"
                 type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  navigator.clipboard?.writeText(gdRedirectUri);
-                  onNotify('Redirect URI copiato negli appunti!');
+                className={`btn btn-sm ${gdStatus?.connected ? 'btn-secondary' : 'btn-primary'}`}
+                onClick={() => setCloudConfigOpen(true)}
+              >
+                {gdStatus?.connected ? 'Configura / Modifica' : 'Configura Cloud'}
+              </button>
+            </div>
+
+            {!gdStatus?.connected ? (
+              <div
+                onClick={() => setCloudConfigOpen(true)}
+                style={{
+                  cursor: 'pointer',
+                  padding: 18,
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px dashed var(--border-subtle)',
+                  background: 'var(--bg-input)',
+                  textAlign: 'center',
+                  marginBottom: 14,
                 }}
               >
-                Copia
-              </button>
+                <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 4 }}>
+                  Nessun sito cloud configurato
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                  Clicca qui per aprire la scheda secondaria e collegare Google Drive, OneDrive, Dropbox, MEGA, Nextcloud/NAS o S3.
+                </div>
+              </div>
+            ) : (
+              <div className="grid-2" style={{ marginBottom: 14 }}>
+                <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>Sito / Cloud Usato</div>
+                  <div style={{ fontWeight: 700, fontSize: 14.5, color: 'var(--accent)' }}>
+                    {cloudSummary?.provider_name || gdStatus?.cloud_provider || gdProvider || 'Cloud'}
+                  </div>
+                </div>
+                <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>Memoria Disponibile</div>
+                  <div style={{ fontWeight: 700, fontSize: 14.5 }}>
+                    {cloudSummary?.available_bytes != null
+                      ? `${formatStorageBytes(cloudSummary.available_bytes)} liberi`
+                      : '--'}
+                  </div>
+                  {cloudSummary?.total_bytes != null && (
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+                      su {formatStorageBytes(cloudSummary.total_bytes)} totali
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Ripartizione Backup per Istanza */}
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                <span style={{ fontWeight: 600 }}>Ripartizione Backup per Istanza</span>
+                <span style={{ fontFamily: 'var(--font-mono)' }}>
+                  Totale: {formatStorageBytes(cloudSummary?.used_backup_bytes ?? 0)}
+                </span>
+              </div>
+              {cloudSummary?.instance_breakdown?.length ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 200, overflowY: 'auto' }}>
+                  {cloudSummary.instance_breakdown.map((inst: any) => {
+                    const totalUsed = Math.max(cloudSummary.used_backup_bytes || 1, 1);
+                    const pct = Math.min(100, Math.round((inst.total_bytes / totalUsed) * 100));
+                    return (
+                      <div key={inst.instance_id} style={{ fontSize: 12 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+                          <span style={{ fontWeight: 500 }}>{inst.instance_name}</span>
+                          <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+                            {inst.backup_count} backup • {formatStorageBytes(inst.total_bytes)}
+                          </span>
+                        </div>
+                        <div style={{ height: 5, borderRadius: 99, background: 'var(--bg-input)', overflow: 'hidden' }}>
+                          <div style={{ width: `${pct}%`, height: '100%', background: 'var(--accent)', borderRadius: 99 }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  Nessun backup creato finora.
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        <div className="grid-3">
-          <div className="field">
-            <label htmlFor="input-gd-folder">Cartella Root Backup su Drive</label>
-            <input
-              id="input-gd-folder"
-              value={gdFolder}
-              onChange={(e) => setGdFolder(e.target.value)}
-              placeholder="GOLDSMP-Server"
-            />
+        {/* Right Card: Zero-Downtime Auto-Updater */}
+        {updStatus && updCfg && (
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+            <div>
+              <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <DownloadCloud size={18} color="var(--accent)" />
+                  <span className="card-title">Aggiornamenti Automatici</span>
+                  <span
+                    className={`status-badge ${
+                      updStatus.state === 'ready_refresh'
+                        ? 'status-starting'
+                        : updStatus.state === 'error'
+                        ? 'status-crashed'
+                        : 'status-running'
+                    }`}
+                  >
+                    <span className="status-dot" />
+                    {updStatus.state === 'ready_refresh'
+                      ? 'Pronto — Premi F5'
+                      : updStatus.state === 'up_to_date'
+                      ? 'Aggiornato'
+                      : updStatus.state}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    id="btn-updater-check"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={checking}
+                    onClick={() => checkUpdates(false)}
+                  >
+                    <RefreshCw size={13} /> {checking ? 'Controllo...' : 'Controlla'}
+                  </button>
+                  <button
+                    id="btn-updater-apply"
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={checking}
+                    onClick={() => checkUpdates(true)}
+                    title="Scarica e installa forzatamente l'ultima versione da GitHub (Release o Git)"
+                  >
+                    <DownloadCloud size={13} />{' '}
+                    {updStatus.update_available
+                      ? `Attiva v${updStatus.latest_version}`
+                      : 'Aggiorna da GitHub'}
+                  </button>
+                  {(updStatus.ui_hot_updated || updStatus.state === 'ready_refresh') && (
+                    <button
+                      id="btn-updater-refresh"
+                      type="button"
+                      className="btn btn-success btn-sm"
+                      onClick={() => window.location.reload()}
+                    >
+                      <RefreshCw size={13} /> F5
+                    </button>
+                  )}
+                  {updStatus.binary_staged && (
+                    <button
+                      id="btn-updater-restart"
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={restartingBin}
+                      onClick={restartPanelBinary}
+                      title="Sostituisce il processo del pannello con il nuovo binario compilato"
+                    >
+                      <RefreshCw size={13} />{' '}
+                      {restartingBin ? 'Riavvio...' : 'Riavvia Binario'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 12 }}>
+                Aggiornamento zero-downtime da GitHub: i server di gioco restano accesi, basta premere <strong>F5</strong>.
+              </p>
+
+              <div className="grid-2" style={{ marginBottom: 12, fontFamily: 'var(--font-mono)', fontSize: 12, gap: 10 }}>
+                <div>
+                  <div style={{ color: 'var(--text-muted)' }}>Binario / UI Attiva</div>
+                  <div>
+                    v{updStatus.current_version} • <span style={{ color: 'var(--accent)' }}>v{updStatus.active_ui_version}</span>
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-muted)' }}>Ultima GitHub / Check</div>
+                  <div>
+                    {updStatus.latest_version ? `v${updStatus.latest_version}` : '--'} •{' '}
+                    {updStatus.last_checked
+                      ? new Date(updStatus.last_checked).toLocaleTimeString()
+                      : 'In attesa'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid-2" style={{ marginBottom: 10 }}>
+                <div className="field">
+                  <label htmlFor="input-updater-repo">Repository GitHub</label>
+                  <input
+                    id="input-updater-repo"
+                    value={updCfg.repo}
+                    onChange={(e) => setUpdCfg({ ...updCfg, repo: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="input-updater-interval">Controllo (min)</label>
+                  <input
+                    id="input-updater-interval"
+                    type="number"
+                    min={5}
+                    value={updCfg.check_interval_mins}
+                    onChange={(e) =>
+                      setUpdCfg({ ...updCfg, check_interval_mins: Number(e.target.value) })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+                  <input
+                    id="chk-updater-autocheck"
+                    type="checkbox"
+                    checked={updCfg.auto_check}
+                    onChange={(e) => setUpdCfg({ ...updCfg, auto_check: e.target.checked })}
+                  />
+                  Controllo automatico in background
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+                  <input
+                    id="chk-updater-autodownload"
+                    type="checkbox"
+                    checked={updCfg.auto_download}
+                    onChange={(e) => setUpdCfg({ ...updCfg, auto_download: e.target.checked })}
+                  />
+                  Scarica e applica UI automaticamente (solo F5)
+                </label>
+              </div>
+              {updStatus.error && (
+                <div style={{ marginTop: 8, color: 'var(--danger)', fontSize: 12 }}>
+                  {updStatus.error}
+                </div>
+              )}
+            </div>
           </div>
-          <div className="field">
-            <label htmlFor="input-gd-max-backups">Max Backup Mantenuti per Istanza</label>
-            <input
-              id="input-gd-max-backups"
-              type="number"
-              min={1}
-              max={100}
-              value={gdMaxBackups}
-              onChange={(e) => setGdMaxBackups(Number(e.target.value))}
-            />
-          </div>
-          <div className="field" style={{ justifyContent: 'center' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 18 }}>
-              <input
-                id="chk-gd-enabled"
-                type="checkbox"
-                checked={gdEnabled}
-                onChange={(e) => setGdEnabled(e.target.checked)}
-              />
-              Sincronizza automaticamente ogni backup sullo Storage del Proprietario
-            </label>
-          </div>
-        </div>
+        )}
       </div>
 
-      {/* Zero-Downtime Auto-Updater Card */}
-      {updStatus && updCfg && (
-        <div className="card">
-          <div className="card-header" style={{ flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <DownloadCloud size={18} color="var(--accent)" />
-              <span className="card-title">Aggiornamenti Automatici (Zero-Downtime)</span>
-              <span
-                className={`status-badge ${
-                  updStatus.state === 'ready_refresh'
-                    ? 'status-starting'
-                    : updStatus.state === 'error'
-                    ? 'status-crashed'
-                    : 'status-running'
-                }`}
-              >
-                <span className="status-dot" />
-                {updStatus.state === 'ready_refresh'
-                  ? 'Pronto — Premi F5'
-                  : updStatus.state === 'up_to_date'
-                  ? 'Aggiornato'
-                  : updStatus.state}
-              </span>
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {/* Secondary Cloud Configuration Modal ("Scheda Secondaria") */}
+      {cloudConfigOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            background: 'rgba(0, 0, 0, 0.72)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onClick={() => setCloudConfigOpen(false)}
+        >
+          <div
+            className="card"
+            style={{ width: '100%', maxWidth: 820, maxHeight: '90dvh', overflowY: 'auto', padding: 24 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="card-header" style={{ marginBottom: 14 }}>
+              <div>
+                <span className="card-title">Configurazione Storage Cloud Backup</span>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  Seleziona il servizio cloud che vuoi usare e segui la guida passo-passo.
+                </div>
+              </div>
               <button
-                id="btn-updater-check"
                 type="button"
                 className="btn btn-secondary btn-sm"
-                disabled={checking}
-                onClick={() => checkUpdates(false)}
+                onClick={() => setCloudConfigOpen(false)}
               >
-                <RefreshCw size={13} /> {checking ? 'Controllo...' : 'Controlla Ora'}
+                Chiudi
               </button>
-              <button
-                id="btn-updater-apply"
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={checking}
-                onClick={() => checkUpdates(true)}
-                title="Scarica e installa forzatamente l'ultima versione da GitHub (Release o Git)"
-              >
-                <DownloadCloud size={13} />{' '}
-                {updStatus.update_available
-                  ? `Scarica & Attiva v${updStatus.latest_version}`
-                  : 'Forza Aggiornamento da GitHub'}
-              </button>
-              {(updStatus.ui_hot_updated || updStatus.state === 'ready_refresh') && (
-                <button
-                  id="btn-updater-refresh"
-                  type="button"
-                  className="btn btn-success btn-sm"
-                  onClick={() => window.location.reload()}
-                >
-                  <RefreshCw size={13} /> Aggiorna Pagina (F5)
-                </button>
-              )}
-              {updStatus.binary_staged && (
-                <button
-                  id="btn-updater-restart"
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={restartingBin}
-                  onClick={restartPanelBinary}
-                  title="Sostituisce il processo del pannello con il nuovo binario compilato"
-                >
-                  <RefreshCw size={13} />{' '}
-                  {restartingBin ? 'Riavvio...' : 'Riavvia Binario Pannello'}
-                </button>
-              )}
             </div>
-          </div>
 
-          <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 14 }}>
-            GOLDSMP controlla automaticamente le release GitHub, scarica il nuovo bundle UI a caldo e prepara il binario su disco in modo atomico: i server di gioco in esecuzione non vengono mai interrotti e basta premere <strong>Refresh (F5)</strong> nel browser.
-          </p>
+            {/* Provider Tabs */}
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
+              {[
+                'Google Drive',
+                'OneDrive',
+                'Dropbox',
+                'MEGA / pCloud',
+                'Nextcloud / WebDAV / NAS',
+                'S3 / Backblaze B2 / R2',
+              ].map((prov) => (
+                <button
+                  key={prov}
+                  type="button"
+                  className={`btn btn-sm ${gdProvider === prov ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setGdProvider(prov)}
+                >
+                  {prov}
+                </button>
+              ))}
+            </div>
 
-          <div className="grid-4" style={{ marginBottom: 14, fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>
-            <div>
-              <div style={{ color: 'var(--text-muted)' }}>Versione Binario</div>
-              <div>v{updStatus.current_version}</div>
+            {/* Provider-specific Clear Instructions */}
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-input)',
+                border: '1px solid var(--border-subtle)',
+                marginBottom: 16,
+                fontSize: 12.5,
+                lineHeight: 1.55,
+              }}
+            >
+              {gdProvider === 'Google Drive' && (
+                <div>
+                  <div style={{ fontWeight: 700, color: 'var(--accent)', marginBottom: 6 }}>
+                    Guida precisa Google Drive (OAuth2 o Token rapido):
+                  </div>
+                  <ol style={{ margin: '0 0 10px 18px', padding: 0 }}>
+                    <li>
+                      Apri{' '}
+                      <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-hover)' }}>
+                        Google Drive API <ExternalLink size={11} />
+                      </a>{' '}
+                      e clicca <strong>Abilita</strong>.
+                    </li>
+                    <li>
+                      Vai su{' '}
+                      <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-hover)' }}>
+                        Schermata consenso OAuth <ExternalLink size={11} />
+                      </a>
+                      : scegli <strong>External</strong>, inserisci nome app ed email, e aggiungi la <strong>tua email Gmail nei &quot;Test Users&quot;</strong> (altrimenti Google blocca il login!).
+                    </li>
+                    <li>
+                      Vai su{' '}
+                      <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-hover)' }}>
+                        Credenziali → Crea ID client OAuth <ExternalLink size={11} />
+                      </a>
+                      : scegli <strong>Applicazione Web</strong> e incolla questo Redirect URI esatto:{' '}
+                      <code style={{ color: 'var(--accent-hover)' }}>{gdRedirectUri}</code>. Scarica il JSON e importalo qui sotto, oppure incolla Client ID e Secret.
+                    </li>
+                    <li>
+                      <em>Metodo rapido senza OAuth App:</em> genera un Access Token da{' '}
+                      <a href="https://developers.google.com/oauthplayground/?scope=https://www.googleapis.com/auth/drive.file" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-hover)' }}>
+                        OAuth Playground <ExternalLink size={11} />
+                      </a>{' '}
+                      e incollalo in &quot;Token Diretto&quot;.
+                    </li>
+                  </ol>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <label htmlFor="input-import-oauth-json-settings" className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                      Importa client_secret.json
+                    </label>
+                    <input
+                      id="input-import-oauth-json-settings"
+                      type="file"
+                      accept=".json,application/json"
+                      style={{ display: 'none' }}
+                      onChange={(e) => handleImportOAuthJson(e.target.files?.[0] || null)}
+                    />
+                    <button
+                      id="btn-open-oauth-portal-settings"
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        const popup = window.open(
+                          '/api/gdrive/login?portal=1',
+                          'goldsmp_oauth_portal',
+                          'width=700,height=780'
+                        );
+                        const t = setInterval(() => {
+                          if (!popup || popup.closed) {
+                            clearInterval(t);
+                            loadGdriveStatus();
+                          }
+                        }, 1200);
+                      }}
+                    >
+                      Collega Account Google
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {gdProvider === 'OneDrive' && (
+                <div>
+                  <div style={{ fontWeight: 700, color: 'var(--accent)', marginBottom: 6 }}>
+                    Guida Microsoft OneDrive (tramite rclone mount):
+                  </div>
+                  <ol style={{ margin: '0 0 0 18px', padding: 0 }}>
+                    <li>Installa rclone sul server: <code>curl https://rclone.org/install.sh | sudo bash</code></li>
+                    <li>Configura OneDrive: <code>rclone config</code> → <em>New remote</em> → nome <code>onedrive</code> → tipo <code>onedrive</code> → accedi col tuo account Microsoft.</li>
+                    <li>Monta la cartella: <code>mkdir -p /mnt/cloud-backup &amp;&amp; rclone mount onedrive:GOLDSMP /mnt/cloud-backup --vfs-cache-mode writes --daemon</code></li>
+                    <li>Incolla <code>/mnt/cloud-backup</code> nel campo <strong>Cartella Montata Cloud</strong> qui sotto e salva.</li>
+                  </ol>
+                </div>
+              )}
+
+              {gdProvider === 'Dropbox' && (
+                <div>
+                  <div style={{ fontWeight: 700, color: 'var(--accent)', marginBottom: 6 }}>
+                    Guida Dropbox (tramite rclone mount):
+                  </div>
+                  <ol style={{ margin: '0 0 0 18px', padding: 0 }}>
+                    <li>Installa rclone sul server: <code>curl https://rclone.org/install.sh | sudo bash</code></li>
+                    <li>Configura Dropbox: <code>rclone config</code> → <em>New remote</em> → nome <code>dropbox</code> → tipo <code>dropbox</code> → autorizza nel browser.</li>
+                    <li>Monta la cartella: <code>mkdir -p /mnt/cloud-backup &amp;&amp; rclone mount dropbox:GOLDSMP /mnt/cloud-backup --vfs-cache-mode writes --daemon</code></li>
+                    <li>Incolla <code>/mnt/cloud-backup</code> nel campo <strong>Cartella Montata Cloud</strong> qui sotto e salva.</li>
+                  </ol>
+                </div>
+              )}
+
+              {gdProvider === 'MEGA / pCloud' && (
+                <div>
+                  <div style={{ fontWeight: 700, color: 'var(--accent)', marginBottom: 6 }}>
+                    Guida MEGA / pCloud (tramite rclone mount):
+                  </div>
+                  <ol style={{ margin: '0 0 0 18px', padding: 0 }}>
+                    <li>Installa rclone: <code>curl https://rclone.org/install.sh | sudo bash</code></li>
+                    <li>Esegui <code>rclone config</code> → scegli <code>mega</code> (email/password MEGA) oppure <code>pcloud</code> (login OAuth).</li>
+                    <li>Monta la cartella: <code>mkdir -p /mnt/cloud-backup &amp;&amp; rclone mount mega:GOLDSMP /mnt/cloud-backup --vfs-cache-mode writes --daemon</code> (usa <code>pcloud:GOLDSMP</code> per pCloud).</li>
+                    <li>Incolla <code>/mnt/cloud-backup</code> nel campo <strong>Cartella Montata Cloud</strong> qui sotto e salva.</li>
+                  </ol>
+                </div>
+              )}
+
+              {gdProvider === 'Nextcloud / WebDAV / NAS' && (
+                <div>
+                  <div style={{ fontWeight: 700, color: 'var(--accent)', marginBottom: 6 }}>
+                    Guida Nextcloud, OwnCloud, WebDAV o NAS (SMB/NFS):
+                  </div>
+                  <ol style={{ margin: '0 0 0 18px', padding: 0 }}>
+                    <li><strong>Nextcloud / WebDAV:</strong> copia l&apos;URL WebDAV da Nextcloud (<em>Impostazioni → File</em>) e crea una App Password in <em>Sicurezza</em>.</li>
+                    <li>Monta con <code>rclone config</code> (tipo <code>webdav</code>) e poi <code>rclone mount webdav:GOLDSMP /mnt/cloud-backup --vfs-cache-mode writes --daemon</code>, oppure con <code>davfs2</code>.</li>
+                    <li><strong>NAS locale / Disco USB:</strong> monta semplicemente il disco o la share SMB/NFS in <code>/mnt/nas-backup</code>.</li>
+                    <li>Incolla il percorso montato nel campo <strong>Cartella Montata Cloud</strong> qui sotto e salva.</li>
+                  </ol>
+                </div>
+              )}
+
+              {gdProvider === 'S3 / Backblaze B2 / R2' && (
+                <div>
+                  <div style={{ fontWeight: 700, color: 'var(--accent)', marginBottom: 6 }}>
+                    Guida Amazon S3, Backblaze B2 o Cloudflare R2:
+                  </div>
+                  <ol style={{ margin: '0 0 0 18px', padding: 0 }}>
+                    <li>Crea un bucket privato sul tuo provider e genera <strong>Access Key ID</strong> + <strong>Secret Access Key</strong>.</li>
+                    <li>Esegui <code>rclone config</code> → tipo <code>s3</code> → scegli il provider (<code>AWS</code>, <code>Cloudflare</code>, <code>Backblaze</code>) e inserisci le chiavi.</li>
+                    <li>Monta il bucket: <code>mkdir -p /mnt/cloud-backup &amp;&amp; rclone mount s3remote:tuo-bucket/goldsmp /mnt/cloud-backup --vfs-cache-mode writes --daemon</code></li>
+                    <li>Incolla <code>/mnt/cloud-backup</code> nel campo <strong>Cartella Montata Cloud</strong> qui sotto e salva.</li>
+                  </ol>
+                </div>
+              )}
             </div>
-            <div>
-              <div style={{ color: 'var(--text-muted)' }}>Versione UI Attiva</div>
-              <div style={{ color: 'var(--accent)' }}>v{updStatus.active_ui_version}</div>
-            </div>
-            <div>
-              <div style={{ color: 'var(--text-muted)' }}>Ultima su GitHub</div>
-              <div>{updStatus.latest_version ? `v${updStatus.latest_version}` : '--'}</div>
-            </div>
-            <div>
-              <div style={{ color: 'var(--text-muted)' }}>Ultimo Controllo</div>
-              <div>
-                {updStatus.last_checked
-                  ? new Date(updStatus.last_checked).toLocaleTimeString()
-                  : 'In attesa'}
+
+            {/* Configuration Fields */}
+            {gdProvider === 'Google Drive' ? (
+              <>
+                <div className="grid-3" style={{ marginBottom: 12 }}>
+                  <div className="field">
+                    <label htmlFor="input-gd-client-id">Google OAuth2 Client ID</label>
+                    <input
+                      id="input-gd-client-id"
+                      value={gdClientId}
+                      onChange={(e) => setGdClientId(e.target.value)}
+                      placeholder="xxxx.apps.googleusercontent.com"
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="input-gd-client-secret">
+                      Client Secret {gdStatus?.has_client_secret ? '(già salvato)' : ''}
+                    </label>
+                    <input
+                      id="input-gd-client-secret"
+                      type="password"
+                      value={gdClientSecret}
+                      onChange={(e) => setGdClientSecret(e.target.value)}
+                      placeholder={gdStatus?.has_client_secret ? '•••••••• (lascia vuoto per mantenere)' : 'GOCSPX-...'}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="input-gd-redirect-uri">Redirect URI (da copiare)</label>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        id="input-gd-redirect-uri"
+                        value={gdRedirectUri}
+                        onChange={(e) => setGdRedirectUri(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(gdRedirectUri);
+                          onNotify('Redirect URI copiato!');
+                        }}
+                      >
+                        Copia
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label htmlFor="input-gd-direct-token">Token Diretto Google Drive (Opzionale — da OAuth Playground)</label>
+                  <input
+                    id="input-gd-direct-token"
+                    type="password"
+                    value={gdDirectToken}
+                    onChange={(e) => setGdDirectToken(e.target.value)}
+                    placeholder="ya29...."
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="field" style={{ marginBottom: 12 }}>
+                <label htmlFor="input-gd-external-dir">Cartella Montata Cloud ({gdProvider})</label>
+                <input
+                  id="input-gd-external-dir"
+                  value={gdExternalDir}
+                  onChange={(e) => setGdExternalDir(e.target.value)}
+                  placeholder="/mnt/cloud-backup"
+                />
+                <span className="field-hint">
+                  Ogni backup verrà copiato automaticamente in questa cartella con retention automatica.
+                </span>
+              </div>
+            )}
+
+            <div className="grid-3" style={{ marginBottom: 16 }}>
+              <div className="field">
+                <label htmlFor="input-gd-folder">Cartella Root Backup</label>
+                <input
+                  id="input-gd-folder"
+                  value={gdFolder}
+                  onChange={(e) => setGdFolder(e.target.value)}
+                  placeholder="GOLDSMP-Server"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="input-gd-max-backups">Max Backup per Istanza</label>
+                <input
+                  id="input-gd-max-backups"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={gdMaxBackups}
+                  onChange={(e) => setGdMaxBackups(Number(e.target.value))}
+                />
+              </div>
+              <div className="field" style={{ justifyContent: 'center' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 18 }}>
+                  <input
+                    id="chk-gd-enabled"
+                    type="checkbox"
+                    checked={gdEnabled}
+                    onChange={(e) => setGdEnabled(e.target.checked)}
+                  />
+                  Sync automatico backup
+                </label>
               </div>
             </div>
-          </div>
 
-          <div className="grid-3">
-            <div className="field">
-              <label htmlFor="input-updater-repo">Repository GitHub (owner/repo)</label>
-              <input
-                id="input-updater-repo"
-                value={updCfg.repo}
-                onChange={(e) => setUpdCfg({ ...updCfg, repo: e.target.value })}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="input-updater-interval">Intervallo Controllo (minuti)</label>
-              <input
-                id="input-updater-interval"
-                type="number"
-                min={5}
-                value={updCfg.check_interval_mins}
-                onChange={(e) =>
-                  setUpdCfg({ ...updCfg, check_interval_mins: Number(e.target.value) })
-                }
-              />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-                <input
-                  id="chk-updater-autocheck"
-                  type="checkbox"
-                  checked={updCfg.auto_check}
-                  onChange={(e) => setUpdCfg({ ...updCfg, auto_check: e.target.checked })}
-                />
-                Controllo automatico in background
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-                <input
-                  id="chk-updater-autodownload"
-                  type="checkbox"
-                  checked={updCfg.auto_download}
-                  onChange={(e) => setUpdCfg({ ...updCfg, auto_download: e.target.checked })}
-                />
-                Scarica e applica UI automaticamente (solo F5)
-              </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setCloudConfigOpen(false)}
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={saveCloudConfig}
+              >
+                <Save size={14} /> Salva Configurazione Cloud
+              </button>
             </div>
           </div>
-          {updStatus.error && (
-            <div style={{ marginTop: 10, color: 'var(--danger)', fontSize: 12.5 }}>
-              {updStatus.error}
-            </div>
-          )}
         </div>
       )}
 

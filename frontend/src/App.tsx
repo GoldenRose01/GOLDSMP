@@ -405,7 +405,7 @@ export function App() {
             <div className="brand-info">
               <span className="brand-name">{settings?.panel_name || 'GOLDSMP'}</span>
               <span className="brand-sub">
-                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '2.0rc_3'} • ADS Rust
+                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '2.0.1'} • ADS Rust
               </span>
             </div>
           </div>

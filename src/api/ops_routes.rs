@@ -1044,6 +1044,13 @@ pub async fn gdrive_status(
     Json(crate::gdrive_backup::load_config(&state.db).into())
 }
 
+pub async fn gdrive_storage_summary(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+) -> Json<crate::gdrive_backup::CloudStorageSummary> {
+    Json(crate::gdrive_backup::get_cloud_storage_summary(&state.db, &state.http, &state.data_dir).await)
+}
+
 #[derive(Deserialize)]
 pub struct UpdateGDriveConfigReq {
     pub enabled: bool,
@@ -1056,6 +1063,8 @@ pub struct UpdateGDriveConfigReq {
     pub external_backup_dir: Option<String>,
     #[serde(default)]
     pub direct_token: Option<String>,
+    #[serde(default)]
+    pub cloud_provider: Option<String>,
 }
 
 pub async fn gdrive_update_config(
@@ -1087,6 +1096,9 @@ pub async fn gdrive_update_config(
     cfg.max_backups_per_instance = req.max_backups_per_instance.max(1);
     if let Some(ext) = req.external_backup_dir {
         cfg.external_backup_dir = ext.trim().to_string();
+    }
+    if let Some(prov) = req.cloud_provider {
+        cfg.cloud_provider = prov.trim().to_string();
     }
 
     crate::gdrive_backup::save_config(&state.db, &cfg)

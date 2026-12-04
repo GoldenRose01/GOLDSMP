@@ -268,6 +268,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                   { id: 'minecraft', label: 'Minecraft Java & Bedrock' },
                   { id: 'steamcmd', label: 'SteamCMD Dedicated' },
                   { id: 'webservice', label: 'GitHub Web Service' },
+                  { id: 'ai', label: 'AI & LLM Locali' },
                   { id: 'generic', label: 'App Runner / DB / Custom' },
                 ].map((c) => (
                   <button
@@ -352,6 +353,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                         {tpl.category === 'minecraft' && <Boxes size={16} color={art.accent} />}
                         {tpl.category === 'steamcmd' && <Gamepad2 size={16} color={art.accent} />}
                         {tpl.category === 'webservice' && <Globe size={16} color={art.accent} />}
+                        {tpl.category === 'ai' && <Sparkles size={16} color={art.accent} />}
                         {tpl.category === 'generic' && <Cpu size={16} color={art.accent} />}
                         <span>{tpl.name}</span>
                       </div>
