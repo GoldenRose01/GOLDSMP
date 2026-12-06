@@ -916,6 +916,8 @@ export function App() {
             <SettingsPage
               settings={settings}
               sysInfo={sysInfo}
+              license={license}
+              onLicenseUpdated={(next) => setLicense(next)}
               onSaved={(s) => {
                 setSettings(s);
                 document.documentElement.style.setProperty('--accent', s.accent_color);

@@ -4,6 +4,7 @@ import {
   AuditLogEntry,
   HostSystemInfo,
   Instance,
+  LicenseStatus,
   PanelSettings,
   SentinelConfig,
   SentinelStatus,
@@ -18,6 +19,7 @@ import {
   CheckCircle2,
   DownloadCloud,
   ExternalLink,
+  KeyRound,
   Plus,
   RefreshCw,
   Save,
@@ -847,13 +849,17 @@ export const AuditLogPage: React.FC = () => {
 export const SettingsPage: React.FC<{
   settings: PanelSettings | null;
   sysInfo: HostSystemInfo | null;
+  license?: LicenseStatus | null;
+  onLicenseUpdated?: (l: LicenseStatus) => void;
   onSaved: (s: PanelSettings) => void;
   onNotify: (m: string) => void;
-}> = ({ settings, sysInfo, onSaved, onNotify }) => {
+}> = ({ settings, sysInfo, license, onLicenseUpdated, onSaved, onNotify }) => {
   const [form, setForm] = useState<PanelSettings | null>(settings);
   const [updStatus, setUpdStatus] = useState<UpdateStatus | null>(null);
   const [updCfg, setUpdCfg] = useState<UpdaterConfig | null>(null);
   const [checking, setChecking] = useState(false);
+  const [licenseKeyInput, setLicenseKeyInput] = useState('');
+  const [licenseBusy, setLicenseBusy] = useState(false);
 
   // Install-time OAuth Client & Multi-Cloud Backup state
   const [gdStatus, setGdStatus] = useState<any>(null);
@@ -1789,6 +1795,56 @@ export const SettingsPage: React.FC<{
           </div>
         </div>
       )}
+      <div className="card">
+        <div className="card-header">
+          <span className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <KeyRound size={16} /> Cambia Chiave Licenza
+          </span>
+          {license && (
+            <span className={`status-badge ${license.active ? 'status-running' : 'status-stopped'}`}>
+              <span className="status-dot" />
+              {license.active ? `${license.tier.toUpperCase()} (${license.key_masked || 'ATTIVA'})` : 'NON ATTIVA'}
+            </span>
+          )}
+        </div>
+        <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 12 }}>
+          Inserisci una nuova chiave di licenza legata a questo dispositivo ({license?.device_id || '...'}) per aggiornare o sostituire la licenza attuale (es. passaggio da BASIC a FULL).
+        </p>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <input
+            type="text"
+            placeholder="Nuova chiave licenza (es. GSMP-FULL-...)"
+            value={licenseKeyInput}
+            onChange={(e) => setLicenseKeyInput(e.target.value)}
+            style={{ flex: 1, fontFamily: 'var(--font-mono)' }}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={licenseBusy || !licenseKeyInput.trim()}
+            onClick={async () => {
+              if (!licenseKeyInput.trim()) return;
+              setLicenseBusy(true);
+              try {
+                const next = await api<LicenseStatus>('/api/license/activate', {
+                  method: 'POST',
+                  body: JSON.stringify({ key: licenseKeyInput.trim() }),
+                });
+                setLicenseKeyInput('');
+                onLicenseUpdated?.(next);
+                onNotify(`Licenza ${next.tier.toUpperCase()} attivata!`);
+              } catch (err: any) {
+                onNotify(`Errore: ${err.message}`);
+              } finally {
+                setLicenseBusy(false);
+              }
+            }}
+          >
+            <KeyRound size={15} />
+            {licenseBusy ? 'Attivazione...' : 'Cambia Chiave Licenza'}
+          </button>
+        </div>
+      </div>
     </form>
   );
 };
