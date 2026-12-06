@@ -725,6 +725,8 @@ pub async fn activate_license_key(
         .map_err(|e| e.to_string())?;
     }
 
+    let _ = std::fs::remove_file(data_dir.join("license.lic"));
+
     Ok(get_license_status(db, data_dir))
 }
 
