@@ -296,7 +296,7 @@ export interface GDrivePublicStatus {
 
 export interface LicenseStatus {
   active: boolean;
-  tier: 'none' | 'basic' | 'full';
+  tier: 'none' | 'basic' | 'full' | 'node';
   max_instances: number;
   device_id: string;
   key_masked?: string;
@@ -304,11 +304,13 @@ export interface LicenseStatus {
   reason?: string;
   producer_enabled: boolean;
   license_server_url?: string;
+  node_connected?: boolean;
+  connected_controller?: string;
 }
 
 export interface IssuedLicense {
   key: string;
-  tier: 'basic' | 'full';
+  tier: 'basic' | 'full' | 'node';
   max_instances: number;
   bound_device_id?: string;
   activated_at?: string;

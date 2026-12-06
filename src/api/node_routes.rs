@@ -80,9 +80,10 @@ pub async fn list_nodes_overview(
 ) -> Json<Vec<nodes::NodeOverview>> {
     let local = nodes::build_local_node_overview(&state.db, &state.pm, &state.data_dir);
     let linked = nodes::list_linked_nodes(&state.db);
+    let ctrl = nodes::get_full_controller_identity(&state.db, &state.data_dir);
     let futs = linked
         .into_iter()
-        .map(|rec| nodes::fetch_remote_node_overview(&state.http, rec));
+        .map(|rec| nodes::fetch_remote_node_overview(&state.http, rec, ctrl.as_ref()));
     let remotes = futures::future::join_all(futs).await;
     let mut all = Vec::with_capacity(1 + remotes.len());
     all.push(local);
@@ -116,12 +117,20 @@ pub async fn add_remote_node(
         return Err((StatusCode::BAD_REQUEST, "Compila nome, URL e Pairing Token".into()));
     }
 
+    let ctrl = nodes::get_full_controller_identity(&state.db, &state.data_dir);
     let clean_url = req.url.trim().trim_end_matches('/').to_string();
-    let probe = state
+    let mut probe_req = state
         .http
         .get(format!("{}/api/node/info", clean_url))
         .header("X-GOLDSMP-Node-Token", req.pairing_token.trim())
-        .timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(5));
+    if let Some(ref c) = ctrl {
+        probe_req = probe_req
+            .header("X-GOLDSMP-Controller-Tier", &c.tier)
+            .header("X-GOLDSMP-Controller-Device-Id", &c.device_id)
+            .header("X-GOLDSMP-Controller-Name", &c.node_name);
+    }
+    let probe = probe_req
         .send()
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("Nodo non raggiungibile: {}", e)))?;
@@ -137,7 +146,7 @@ pub async fn add_remote_node(
     if !info_val.get("licensed").and_then(|v| v.as_bool()).unwrap_or(false) {
         return Err((
             StatusCode::FORBIDDEN,
-            "Il nodo remoto non ha una licenza attiva! Ogni nodo deve avere la propria licenza.".into(),
+            "Il nodo remoto non ha una licenza attiva! Ogni nodo deve avere la propria licenza (NODE o FULL).".into(),
         ));
     }
 
@@ -150,7 +159,9 @@ pub async fn add_remote_node(
         &format!("Collegato nodo remoto {}", rec.url),
         "local",
     );
-    Ok(Json(nodes::fetch_remote_node_overview(&state.http, rec).await))
+    Ok(Json(
+        nodes::fetch_remote_node_overview(&state.http, rec, ctrl.as_ref()).await,
+    ))
 }
 
 pub async fn remove_remote_node(
@@ -160,6 +171,18 @@ pub async fn remove_remote_node(
 ) -> Result<StatusCode, (StatusCode, String)> {
     if !auth.has_full_access() {
         return Err((StatusCode::FORBIDDEN, "Solo Superadmin".into()));
+    }
+    if let Some(rec) = nodes::list_linked_nodes(&state.db)
+        .into_iter()
+        .find(|n| n.id == id)
+    {
+        let _ = state
+            .http
+            .post(format!("{}/api/node/disconnect", rec.url))
+            .header("X-GOLDSMP-Node-Token", &rec.pairing_token)
+            .timeout(std::time::Duration::from_secs(3))
+            .send()
+            .await;
     }
     nodes::delete_linked_node(&state.db, &id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
@@ -200,12 +223,20 @@ pub async fn proxy_remote_instance_action(
         .find(|n| n.id == node_id)
         .ok_or((StatusCode::NOT_FOUND, "Nodo non trovato".to_string()))?;
 
+    let ctrl = nodes::get_full_controller_identity(&state.db, &state.data_dir);
     let target_url = format!("{}/api/node/instances/{}/{}", rec.url, inst_id, action);
-    let resp = state
+    let mut req_builder = state
         .http
         .post(&target_url)
         .header("X-GOLDSMP-Node-Token", &rec.pairing_token)
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(10));
+    if let Some(ref c) = ctrl {
+        req_builder = req_builder
+            .header("X-GOLDSMP-Controller-Tier", &c.tier)
+            .header("X-GOLDSMP-Controller-Device-Id", &c.device_id)
+            .header("X-GOLDSMP-Controller-Name", &c.node_name);
+    }
+    let resp = req_builder
         .send()
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("Errore contatto nodo: {}", e)))?;
@@ -219,11 +250,29 @@ pub async fn proxy_remote_instance_action(
 
 // --- Agent Endpoints (Authenticated by X-GOLDSMP-Node-Token) ---
 
+fn maybe_record_controller_from_headers(state: &AppState, headers: &HeaderMap) {
+    let ctrl_tier = headers
+        .get("x-goldsmp-controller-tier")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let ctrl_dev = headers
+        .get("x-goldsmp-controller-device-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let ctrl_name = headers
+        .get("x-goldsmp-controller-name")
+        .and_then(|v| v.to_str().ok());
+    if ctrl_tier == "full" && !ctrl_dev.is_empty() {
+        nodes::record_controller_heartbeat(&state.db, ctrl_dev, ctrl_name, ctrl_tier);
+    }
+}
+
 pub async fn agent_info(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     verify_agent_token(&state, &headers)?;
+    maybe_record_controller_from_headers(&state, &headers);
     let cfg = nodes::load_self_config(&state.db);
     let host = get_host_system_info();
     let lic = get_license_status(&state.db, &state.data_dir);
@@ -233,10 +282,20 @@ pub async fn agent_info(
         "device_id": get_device_id(&state.data_dir),
         "licensed": lic.active,
         "license_tier": lic.tier,
+        "node_connected": lic.node_connected,
         "cpu_usage_percent": host.cpu_usage_percent,
         "used_memory_mb": host.used_memory_mb,
         "total_memory_mb": host.total_memory_mb,
     })))
+}
+
+pub async fn agent_disconnect(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, (StatusCode, String)> {
+    verify_agent_token(&state, &headers)?;
+    nodes::clear_controller_link(&state.db);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn agent_instances(
@@ -253,13 +312,9 @@ pub async fn agent_instance_action(
     Path((inst_id, action)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     verify_agent_token(&state, &headers)?;
-    let lic = get_license_status(&state.db, &state.data_dir);
-    if !lic.active {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "Questo nodo Agent non ha una licenza attiva!".into(),
-        ));
-    }
+    maybe_record_controller_from_headers(&state, &headers);
+    let lic = crate::license::ensure_functional(&state.db, &state.data_dir)
+        .map_err(|e| (StatusCode::FORBIDDEN, e))?;
     if (action == "start" || action == "restart") && lic.max_instances > 0 {
         let running = state
             .pm

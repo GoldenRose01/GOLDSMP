@@ -54,14 +54,8 @@ pub async fn create_instance(
     auth: AuthUser,
     Json(req): Json<CreateInstanceReq>,
 ) -> Result<Json<Instance>, (StatusCode, String)> {
-    let lic = crate::license::get_license_status(&state.db, &state.data_dir);
-    if !lic.active {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "Licenza non attiva su questo dispositivo. Attiva una chiave Basic o Full per creare istanze."
-                .into(),
-        ));
-    }
+    let lic = crate::license::ensure_functional(&state.db, &state.data_dir)
+        .map_err(|e| (StatusCode::FORBIDDEN, e))?;
     if lic.max_instances > 0 {
         let current_count = state.pm.list_instances().len();
         if current_count >= lic.max_instances {
@@ -343,14 +337,8 @@ pub async fn start_instance(
     auth: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Instance>, (StatusCode, String)> {
-    let lic = crate::license::get_license_status(&state.db, &state.data_dir);
-    if !lic.active {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "Licenza non attiva su questo dispositivo. Attiva una chiave Basic o Full per avviare i server."
-                .into(),
-        ));
-    }
+    let lic = crate::license::ensure_functional(&state.db, &state.data_dir)
+        .map_err(|e| (StatusCode::FORBIDDEN, e))?;
     if lic.max_instances > 0 {
         let running_count = state
             .pm

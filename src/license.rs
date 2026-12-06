@@ -121,8 +121,8 @@ pub fn hash_key(key: &str) -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LicenseLease {
     pub key_masked: String,
-    pub tier: String,         // "basic" | "full"
-    pub max_instances: usize, // 4 for basic, 0 = unlimited for full
+    pub tier: String,         // "basic" | "full" | "node"
+    pub max_instances: usize, // 4 for basic, 0 = unlimited for full/node
     pub device_id: String,
     pub activated_at: String,
     #[serde(default)]
@@ -155,14 +155,16 @@ fn verify_ed25519_lease(lease: &LicenseLease) -> Result<(), String> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LicenseStatus {
     pub active: bool,
-    pub tier: String,         // "none" | "basic" | "full"
-    pub max_instances: usize, // 4 for basic, 0 = unlimited for full
+    pub tier: String,         // "none" | "basic" | "full" | "node"
+    pub max_instances: usize, // 4 for basic, 0 = unlimited for full/node
     pub device_id: String,
     pub key_masked: Option<String>,
     pub activated_at: Option<String>,
     pub reason: Option<String>,
     pub producer_enabled: bool,
     pub license_server_url: Option<String>,
+    pub node_connected: bool,
+    pub connected_controller: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -267,6 +269,8 @@ pub fn get_license_status(db: &Database, data_dir: &Path) -> LicenseStatus {
                 reason: None,
                 producer_enabled: is_producer_enabled(),
                 license_server_url: server_url,
+                node_connected: true,
+                connected_controller: None,
             };
         }
         return LicenseStatus {
@@ -279,6 +283,8 @@ pub fn get_license_status(db: &Database, data_dir: &Path) -> LicenseStatus {
             reason: Some("Nessuna licenza attivata su questo dispositivo".into()),
             producer_enabled: is_producer_enabled(),
             license_server_url: server_url,
+            node_connected: false,
+            connected_controller: None,
         };
     };
 
@@ -293,6 +299,8 @@ pub fn get_license_status(db: &Database, data_dir: &Path) -> LicenseStatus {
             reason: Some("Stato licenza corrotto: riattiva con una chiave valida".into()),
             producer_enabled: is_producer_enabled(),
             license_server_url: server_url,
+            node_connected: false,
+            connected_controller: None,
         };
     };
 
@@ -310,6 +318,8 @@ pub fn get_license_status(db: &Database, data_dir: &Path) -> LicenseStatus {
             ),
             producer_enabled: is_producer_enabled(),
             license_server_url: server_url,
+            node_connected: false,
+            connected_controller: None,
         };
     }
 
@@ -343,8 +353,16 @@ pub fn get_license_status(db: &Database, data_dir: &Path) -> LicenseStatus {
             reason: Some(err_msg),
             producer_enabled: is_producer_enabled(),
             license_server_url: server_url,
+            node_connected: false,
+            connected_controller: None,
         };
     }
+
+    let (node_connected, connected_controller) = if lease.tier == "node" {
+        crate::nodes::get_controller_link_status(db)
+    } else {
+        (true, None)
+    };
 
     LicenseStatus {
         active: true,
@@ -356,7 +374,28 @@ pub fn get_license_status(db: &Database, data_dir: &Path) -> LicenseStatus {
         reason: None,
         producer_enabled: is_producer_enabled(),
         license_server_url: server_url,
+        node_connected,
+        connected_controller,
     }
+}
+
+/// Verifies that the license is active AND, if it is a `node` license,
+/// that it is currently connected to a `full` controller server.
+pub fn ensure_functional(db: &Database, data_dir: &Path) -> Result<LicenseStatus, String> {
+    let lic = get_license_status(db, data_dir);
+    if !lic.active {
+        return Err(
+            "Licenza non attiva su questo dispositivo. Attiva una chiave Basic, Full o Node."
+                .into(),
+        );
+    }
+    if lic.tier == "node" && !lic.node_connected {
+        return Err(
+            "Licenza NODE non connessa a un server FULL: tutte le funzionalità sono disabilitate finché un Controller FULL non collega questo nodo."
+                .into(),
+        );
+    }
+    Ok(lic)
 }
 
 fn parse_and_verify_offline_token(raw_token: &str, current_device: &str) -> Result<LicenseLease, String> {
@@ -410,7 +449,7 @@ pub fn import_offline_license(
     Ok(get_license_status(db, data_dir))
 }
 
-/// Producer: generates a new single-use license key for `basic` (4 instances) or `full` (unlimited).
+/// Producer: generates a new single-use license key for `basic` (4 instances), `full` (unlimited), or `node` (worker node linked to a full server).
 /// If `target_device_id` is provided, the key signature is cryptographically locked to that device even 100% offline.
 pub fn producer_generate_key(
     db: &Database,
@@ -421,7 +460,13 @@ pub fn producer_generate_key(
     let norm_tier = match tier.trim().to_lowercase().as_str() {
         "basic" => "basic",
         "full" => "full",
-        _ => return Err("Tier non valido: usa 'basic' (max 4 istanze) o 'full' (illimitate)".into()),
+        "node" => "node",
+        _ => {
+            return Err(
+                "Tier non valido: usa 'basic' (max 4 istanze), 'full' (illimitate) o 'node' (nodo collegato a server full)"
+                    .into(),
+            )
+        }
     };
     let max_instances: usize = if norm_tier == "basic" { 4 } else { 0 };
     let mut rng = rand::thread_rng();
@@ -737,13 +782,21 @@ async fn activate_via_lemonsqueezy(
         .unwrap_or("")
         .to_lowercase();
 
+    let is_node = std::env::var("GOLDSMP_LEMON_NODE_VARIANT_ID")
+        .map(|v| !v.trim().is_empty() && v.trim() == variant_id)
+        .unwrap_or(false)
+        || variant_name.contains("node")
+        || product_name.contains("node");
+
     let is_basic = std::env::var("GOLDSMP_LEMON_BASIC_VARIANT_ID")
         .map(|v| !v.trim().is_empty() && v.trim() == variant_id)
         .unwrap_or(false)
         || variant_name.contains("basic")
         || product_name.contains("basic");
 
-    let (tier, max_inst) = if is_basic {
+    let (tier, max_inst) = if is_node {
+        ("node".to_string(), 0usize)
+    } else if is_basic {
         ("basic".to_string(), 4usize)
     } else {
         ("full".to_string(), 0usize)
@@ -798,6 +851,60 @@ mod tests {
             URL_SAFE_NO_PAD.encode(serde_json::to_string(&tampered).unwrap().as_bytes())
         );
         assert!(parse_and_verify_offline_token(&tampered_token, device_id).is_err());
+    }
+
+    #[test]
+    fn test_node_tier_requires_full_controller_connection() {
+        let sk_bytes: [u8; 32] = [7u8; 32];
+        let signing_key = SigningKey::from_bytes(&sk_bytes);
+        let pub_hex = hex_encode(signing_key.verifying_key().as_bytes());
+        std::env::set_var("GOLDSMP_LICENSE_PUBKEY", &pub_hex);
+
+        let tmp_dir = std::env::temp_dir().join(format!("goldsmp_node_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let db = Database::open(&tmp_dir.join("test.db")).unwrap();
+        let device_id = get_device_id(&tmp_dir);
+
+        let mut lease = LicenseLease {
+            key_masked: "GSMP-NODE-****-****-5678".into(),
+            tier: "node".into(),
+            max_instances: 0,
+            device_id: device_id.clone(),
+            activated_at: "2026-12-04T10:00:00Z".into(),
+            sig_type: Some("ed25519".into()),
+            signature: String::new(),
+        };
+        let payload = canonical_ed25519_payload(&lease);
+        let sig = signing_key.sign(payload.as_bytes());
+        lease.signature = hex_encode(&sig.to_bytes());
+
+        let token = format!(
+            "GSMP1.{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_string(&lease).unwrap().as_bytes())
+        );
+
+        let st = import_offline_license(&db, &tmp_dir, &token).expect("import node license");
+        assert!(st.active);
+        assert_eq!(st.tier, "node");
+        assert!(!st.node_connected);
+        // Without FULL controller connection, ensure_functional must fail
+        assert!(ensure_functional(&db, &tmp_dir).is_err());
+
+        // Non-full controller heartbeat must NOT unlock node
+        crate::nodes::record_controller_heartbeat(&db, "CTRL1", Some("BasicSrv"), "basic");
+        assert!(ensure_functional(&db, &tmp_dir).is_err());
+
+        // FULL controller heartbeat unlocks node
+        crate::nodes::record_controller_heartbeat(&db, "CTRL2", Some("MainFull"), "full");
+        let st_ok = ensure_functional(&db, &tmp_dir).expect("node connected to full");
+        assert!(st_ok.node_connected);
+        assert_eq!(st_ok.connected_controller.as_deref(), Some("MainFull"));
+
+        // Disconnecting revokes functionality again
+        crate::nodes::clear_controller_link(&db);
+        assert!(ensure_functional(&db, &tmp_dir).is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }
 

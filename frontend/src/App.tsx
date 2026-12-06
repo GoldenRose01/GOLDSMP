@@ -16,7 +16,12 @@ import { InstancesPage } from './pages/InstancesPage';
 import { InstanceDetailPage, InstanceTabId } from './pages/InstanceDetailPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AuditLogPage, SentinelPage, SettingsPage, UsersPage, WebhooksPage } from './pages/OpsPages';
-import { LicenseActivationGate, LicenseAndProducerPage, NodesPage } from './pages/NodesAndLicensePages';
+import {
+  LicenseActivationGate,
+  LicenseAndProducerPage,
+  NodeConnectionGate,
+  NodesPage,
+} from './pages/NodesAndLicensePages';
 import { RemoteAndMobilePage } from './pages/RemoteAndMobilePage';
 import { MobileAppView } from './pages/MobileAppView';
 import { formatRamValue, useRamUnit } from './utils/ramUnit';
@@ -169,8 +174,9 @@ export function App() {
     const updaterTimer = setInterval(() => {
       if (!document.hidden) {
         api<UpdateStatus>('/api/updater/status').then(setUpdateStatus).catch(() => {});
+        api<LicenseStatus>('/api/license/status').then(setLicense).catch(() => {});
       }
-    }, 60000);
+    }, 30000);
     const onVisible = () => {
       if (!document.hidden) {
         refreshCore();
@@ -354,6 +360,20 @@ export function App() {
     );
   }
 
+  if (license && license.active && license.tier === 'node' && !license.node_connected) {
+    return (
+      <>
+        <NodeConnectionGate
+          license={license}
+          onLicenseUpdated={(next) => setLicense(next)}
+          onLogout={logout}
+          onNotify={notify}
+        />
+        {toast && <div className="toast">{toast}</div>}
+      </>
+    );
+  }
+
   if (mobileMode) {
     return (
       <>
@@ -405,7 +425,7 @@ export function App() {
             <div className="brand-info">
               <span className="brand-name">{settings?.panel_name || 'GOLDSMP'}</span>
               <span className="brand-sub">
-                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '2.0.1'} • ADS Rust
+                v{updateStatus?.active_ui_version || sysInfo?.panel_version || '2.1.0'} • ADS Rust
               </span>
             </div>
           </div>
